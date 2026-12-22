@@ -1,5 +1,5 @@
 from PyQt6.QtWidgets import (
-    QGroupBox,
+    QWidget, QLineEdit, QPushButton, QHBoxLayout, QLabel,
     QVBoxLayout,
     QTableWidget,
     QTableWidgetItem,
@@ -7,18 +7,45 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
 )
 
+from PyQt6.QtCore import pyqtSignal, Qt
+from PyQt6.QtGui import QColor
 from ..core.storage import HISTORY_LIMIT, Storage, JobRecord
 
 
-class HistoryPanel(QGroupBox):
+STATUS = {"Completed": "Concluída", "Cancelled": "Cancelada", "Failed": "Falha",
+          "Simulated": "Simulação", "Partial": "Parcial"}
+
+
+class HistoryPanel(QWidget):
+    reuse = pyqtSignal(str, str)
+
     def __init__(self, storage: Storage, parent=None):
-        super().__init__("Recent Jobs", parent)
+        super().__init__(parent)
         self._storage = storage
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        toolbar = QHBoxLayout()
+        self._search = QLineEdit()
+        self._search.setClearButtonEnabled(True)
+        self._search.setPlaceholderText("Buscar por pasta, data ou resultado")
+        toolbar.addWidget(self._search, 1)
+        self._reuse = QPushButton("Reutilizar pastas")
+        self._reuse.setEnabled(False)
+        self._reuse.clicked.connect(self._restore)
+        toolbar.addWidget(self._reuse)
+        layout.addLayout(toolbar)
+        self._info = QLabel()
+        self._info.setObjectName("caption")
+        layout.addWidget(self._info)
         self._table = QTableWidget(0, 6)
+        self._table.setShowGrid(False)
+        self._table.verticalHeader().setDefaultSectionSize(36)
+        self._search.textChanged.connect(self._filter)
+        self._table.itemSelectionChanged.connect(self._selection_changed)
         self._table.setHorizontalHeaderLabels(
-            ["Time", "Source", "Destination", "Traffic", "Duration", "Status"]
+            ["Data e hora", "Origem", "Destino", "Tráfego", "Duração", "Resultado"]
         )
         self._table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -30,6 +57,7 @@ class HistoryPanel(QGroupBox):
         self._table.setAlternatingRowColors(True)
 
         h = self._table.horizontalHeader()
+        h.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         h.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         h.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
@@ -40,12 +68,40 @@ class HistoryPanel(QGroupBox):
         layout.addWidget(self._table)
         for job in self._storage.get_job_history():
             self._add_row(job)
+        self._filter()
+
+    def _selection_changed(self):
+        row = self._table.currentRow()
+        self._reuse.setEnabled(bool(self._table.selectedItems()) and row >= 0
+                               and not self._table.isRowHidden(row)
+                               and self._table.item(row, 1).text().startswith("/")
+                               and not self._table.item(row, 2).text().startswith("("))
+
+    def _restore(self):
+        row = self._table.currentRow()
+        if row >= 0 and self._reuse.isEnabled():
+            self.reuse.emit(self._table.item(row, 1).text(), self._table.item(row, 2).text())
+
+    def _filter(self):
+        text = self._search.text().casefold()
+        count = 0
+        for row in range(self._table.rowCount()):
+            visible = any(text in self._table.item(row, col).text().casefold()
+                          for col in (0, 1, 2, 5))
+            self._table.setRowHidden(row, not visible)
+            count += int(visible)
+        noun = "registro" if count == 1 else "registros"
+        self._info.setText(f"{count} {noun}  ·  Reutilizar pastas restaura apenas os caminhos."
+                           if count else ("Nenhum resultado." if text else "Nenhuma operação registrada."))
+        self._selection_changed()
 
     def add_job(self, job: JobRecord) -> None:
+        self._table.clearSelection()
         self._table.insertRow(0)
         self._set_row(0, job)
         while self._table.rowCount() > HISTORY_LIMIT:
             self._table.removeRow(self._table.rowCount() - 1)
+        self._filter()
 
     def _add_row(self, job: JobRecord) -> None:
         row = self._table.rowCount()
@@ -53,19 +109,22 @@ class HistoryPanel(QGroupBox):
         self._set_row(row, job)
 
     def _set_row(self, row: int, job: JobRecord) -> None:
-        self._table.setItem(row, 0, QTableWidgetItem(job.timestamp))
+        self._table.setItem(row, 0, QTableWidgetItem(job.timestamp.replace("T", " ")))
         self._table.setItem(row, 1, QTableWidgetItem(job.source))
         self._table.setItem(row, 2, QTableWidgetItem(job.destination))
         traffic = "—"
         if job.bytes_sent is not None and job.bytes_received is not None:
             traffic = self._format_size(job.bytes_sent + job.bytes_received)
         self._table.setItem(row, 3, QTableWidgetItem(traffic))
-        label = job.status
-        if "dry_run" in job.options.split() and label != "Simulated":
-            label = f"Simulation: {label}"
+        label = STATUS.get(job.status, job.status)
+        if "dry_run" in job.options.split() and job.status != "Simulated":
+            label = f"Simulação · {label}"
         if job.exit_code not in (None, 0):
             label += f" ({job.exit_code})"
         status = QTableWidgetItem(label)
+        colors = {"Completed": "#76e6c7", "Failed": "#ffa995", "Simulated": "#99c6ff",
+                  "Partial": "#ffcf87"}
+        status.setForeground(QColor(colors.get(job.status, "#becbdd")))
         self._table.setItem(row, 5, status)
         self._table.setItem(row, 4, QTableWidgetItem(self._format_time(job.elapsed_seconds)))
 

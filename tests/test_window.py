@@ -82,7 +82,7 @@ class WindowTests(unittest.TestCase):
         with patch("src.core.rsync_worker.RsyncWorker._execute", execute):
             self.window.show()
             self.window._run_rsync()
-            self.wait_until(lambda: self.window._progress._status.text() == "Running...")
+            self.wait_until(lambda: self.window._progress._status.text() == "Sincronizando…")
             self.window.close()
             self.window._close_prompt.button(QMessageBox.StandardButton.Cancel).click()
             self.assertFalse(self.window._stopping)
@@ -93,7 +93,7 @@ class WindowTests(unittest.TestCase):
             self.assertTrue(self.window.isVisible())
             self.wait_until(lambda: not self.window.isVisible())
             self.assertIsNone(self.window._worker)
-            self.assertEqual(self.window._progress._status.text(), "Cancelled")
+            self.assertEqual(self.window._progress._status.text(), "Cancelada")
 
     def test_stop_during_second_preview(self):
         calls = []
@@ -110,13 +110,13 @@ class WindowTests(unittest.TestCase):
             self.wait_until(lambda: self.window._worker is None)
         self.assertEqual(len(calls), 2)
         self.assertTrue(all("--dry-run" in args for args in calls))
-        self.assertEqual(self.window._progress._status.text(), "Cancelled")
+        self.assertEqual(self.window._progress._status.text(), "Cancelada")
 
     def test_failure_then_retry(self):
         self.window._options._delete.setChecked(False)
         with patch("src.core.rsync_worker.RsyncWorker._execute",
                    side_effect=[PermissionError("denied"), 23, 0]):
-            for expected in ("Failed", "Partial transfer", "Completed"):
+            for expected in ("Falha", "Transferência parcial", "Concluída"):
                 self.window._run_rsync()
                 self.wait_until(lambda: self.window._worker is None)
                 self.assertTrue(self.window._progress._status.text().startswith(expected))
@@ -125,7 +125,7 @@ class WindowTests(unittest.TestCase):
         jobs = self.window._storage.get_job_history()
         self.assertEqual([j.status for j in jobs], ["Completed", "Partial", "Failed"])
         self.assertEqual([j.exit_code for j in jobs], [0, 23, None])
-        self.assertEqual(self.window._history._table.item(1, 5).text(), "Partial (23)")
+        self.assertEqual(self.window._history._table.item(1, 5).text(), "Parcial (23)")
 
     def test_preview_failure(self):
         with patch("src.core.rsync_worker.RsyncWorker._execute", return_value=23):
@@ -140,13 +140,13 @@ class WindowTests(unittest.TestCase):
             consume("sent 1536 bytes  received 20 bytes  3112 bytes/sec")
             return 0
 
-        self.window._options._dry_run.setChecked(True)
         self.window._options._extra.setText("--exclude=private-pattern")
         with patch("src.core.rsync_worker.RsyncWorker._execute", execute):
-            self.window._run_rsync()
+            self.window._simulate.click()
             self.wait_until(lambda: self.window._worker is None)
         job, = self.window._storage.get_job_history()
         self.assertEqual(job.status, "Simulated")
+        self.assertIn("dry_run", job.options)
         self.assertNotIn("private-pattern", job.options)
         self.assertEqual((job.bytes_sent, job.bytes_received), (1536, 20))
         self.assertEqual(self.window._history._table.item(0, 3).text(), "1.5KiB")
@@ -158,7 +158,7 @@ class WindowTests(unittest.TestCase):
                 patch.object(self.window._storage, "add_job", side_effect=OSError("disk full")):
             self.window._run_rsync()
             self.wait_until(lambda: self.window._worker is None)
-        self.assertEqual(self.window._progress._status.text(), "Completed")
+        self.assertEqual(self.window._progress._status.text(), "Concluída")
         self.assertIn("disk full", self.window._progress._log.toPlainText())
         self.assertTrue(self.window._run_btn.isEnabled())
         self.assertEqual(self.window._history._table.rowCount(), 1)
@@ -174,10 +174,10 @@ class WindowTests(unittest.TestCase):
         panel._refresh()
         self.assertEqual(panel._bar.value(), 50)
         self.assertIn("3.00MB/s", panel._metrics.text())
-        self.assertIn("ETA 0:00:01", panel._metrics.text())
+        self.assertIn("Restante 0:00:01", panel._metrics.text())
         panel._sample_time -= 6
         panel._refresh()
-        self.assertNotIn("ETA", panel._metrics.text())
+        self.assertNotIn("Restante", panel._metrics.text())
         buf.update(Progress(2048, 100, "3.00MB/s", None))
         buf.append("last line")
         panel.detach()
@@ -185,7 +185,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(panel._bar.value(), 99)
         self.assertFalse(panel._timer.isActive())
         self.assertIn("last line", panel._log.toPlainText())
-        self.assertNotIn("ETA", panel._metrics.text())
+        self.assertNotIn("Restante", panel._metrics.text())
 
     def test_progress_does_not_flood_log(self):
         def execute(worker, args, consume):
@@ -202,4 +202,59 @@ class WindowTests(unittest.TestCase):
         self.assertIn("2.0 KiB", panel._metrics.text())
         self.assertIn("File: example", panel._log.toPlainText())
         self.assertNotIn("65%", panel._log.toPlainText())
-        self.assertIn("Completed", panel._log.toPlainText())
+        self.assertIn("Concluída", panel._log.toPlainText())
+
+    def test_mode_and_path_guards(self):
+        w = self.window
+        w._dest.path = "user@server:/backup"
+        self.assertFalse(w._run_btn.isEnabled())
+        self.assertFalse(w._simulate.isEnabled())
+        w._options._copy.click()
+        self.assertFalse(w._options.to_config().delete)
+        self.assertTrue(w._run_btn.isEnabled())
+        w._dest.path = w._source.path
+        self.assertFalse(w._run_btn.isEnabled())
+        w._dest.path = ""
+        self.assertFalse(w._run_btn.isEnabled())
+
+    def test_browse_destination(self):
+        w = self.window
+        with patch("src.ui.destination_selector.QFileDialog.getExistingDirectory",
+                   side_effect=["/mnt/data", ""]):
+            w._dest._browse_btn.click()
+            w._dest._browse_btn.click()
+        self.assertEqual(w._dest.path, "/mnt/data")
+
+    def test_history_reuse_clears_destructive_options(self):
+        w = self.window
+        self.run_job(False)
+        w._options._extra.setText("--checksum")
+        w._nav.button(1).click()
+        history = w._history
+        history._search.setText("missing-path")
+        self.assertTrue(history._table.isRowHidden(0))
+        history._search.clear()
+        history._table.selectRow(0)
+        self.assertTrue(history._reuse.isEnabled())
+        with patch("src.ui.main_window.RsyncWorker.start") as start:
+            history._reuse.click()
+            start.assert_not_called()
+        self.assertEqual(w._pages.currentIndex(), 0)
+        self.assertFalse(w._options.to_config().delete)
+        self.assertEqual(w._options.to_config().extra_options, "")
+
+    def test_cancel_advanced_options(self):
+        from PyQt6.QtCore import QTimer
+        panel = self.window._options
+
+        def edit():
+            panel._compress.setChecked(True)
+            panel._bwlimit.setText("-1")
+            panel._apply()
+            panel._dialog.reject()
+
+        QTimer.singleShot(0, edit)
+        panel.edit()
+        self.assertFalse(panel.to_config().compress)
+        self.assertEqual(panel.to_config().bwlimit, "")
+        self.assertTrue(panel.to_config().delete)

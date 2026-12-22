@@ -2,7 +2,18 @@
 
 Interface gráfica para o **rsync** construída com Python e PyQt6.
 
-## 0.5.0 — progresso global e log
+## 0.5.1 — interface em português
+
+![Janela de sincronização com dados de exemplo](docs/sincronizacao.png)
+
+1. Escolha a **Origem** e o **Destino**. Use **Procurar** para pastas locais ou digite o destino SSH.
+2. **Copiar e atualizar** mantém os arquivos extras no destino. **Espelhar** também remove os extras e exige confirmação. Os dois modos podem substituir arquivos.
+3. Use **Simular** para ver as mudanças sem alterar arquivos. Para executar, clique em **Sincronizar** ou **Revisar espelhamento**.
+4. Em **Opções avançadas**, configure compressão, arquivos parciais, limite de velocidade e filtros. O número no botão indica quantas opções estão ativas.
+
+Em **Histórico**, pesquise por pasta, data ou resultado. Selecione uma linha e clique em **Reutilizar pastas** para preencher os caminhos em modo de cópia, sem opções avançadas e sem iniciar a operação.
+
+## Progresso global e log
 
 Durante a cópia, a janela exibe o progresso global do rsync, os bytes processados,
 a velocidade, o tempo decorrido e a estimativa de tempo restante (ETA). O total
@@ -16,7 +27,7 @@ de tempo restante, o painel mostra um traço no campo ETA.
 
 A interface agrupa as atualizações a cada 100 ms e mantém até 5.000 linhas
 recentes. Os valores de progresso ficam no painel, separados dos nomes de
-arquivos, avisos e erros. **Copy log** copia o texto exibido e **Clear log**
+arquivos, avisos e erros. **Copiar log** copia o texto exibido e **Limpar**
 limpa a visualização sem alterar o histórico de operações.
 
 ## Histórico e recuperação do YAML
@@ -25,7 +36,7 @@ O painel mostra as últimas **100 tentativas** em ordem decrescente de conclusã
 Cada execução gera uma linha, inclusive quando há duas prévias internas. A duração
 inclui a validação e o tempo de confirmação. A coluna **Status** distingue cópia,
 simulação, transferência parcial, falha e cancelamento. Códigos de erro aparecem
-entre parênteses. **Traffic** soma bytes enviados e recebidos pelo rsync. Um traço
+entre parênteses. **Tráfego** soma bytes enviados e recebidos pelo rsync. Um traço
 indica que o resumo não estava disponível.
 
 Apenas cópias concluídas atualizam os 10 destinos recentes. O histórico mantém
@@ -46,13 +57,13 @@ visível na sessão e o resultado da transferência é preservado.
 
 ## Cancelamento e recuperação
 
-No Linux, **Stop** interrompe a prévia ou a transferência em andamento. O
+No Linux, **Interromper** interrompe a prévia ou a transferência em andamento. O
 aplicativo envia SIGINT ao grupo local do rsync, aguarda um segundo, envia
 SIGTERM e aguarda mais um segundo antes de usar SIGKILL. A janela continua
 respondendo durante a espera. Para fechar durante uma operação, confirme a
-interrupção ou selecione **Cancel** para manter a cópia em andamento.
+interrupção ou selecione **Continuar operação** para manter a cópia em andamento.
 
-**Cancelled** indica que a operação foi interrompida. Arquivos já copiados
+**Cancelada** indica que a operação foi interrompida. Arquivos já copiados
 ou excluídos permanecem alterados. O controle de processos abrange o grupo
 local, incluindo o cliente SSH que permaneça nesse grupo. Ele não confirma o
 encerramento de processos remotos. Uma chamada de sistema bloqueada em disco
@@ -69,8 +80,8 @@ com autenticação já configurada. O caminho remoto aceita letras ASCII, númer
 pontos, barras, hífens e sublinhados. Diretórios locais sobrepostos e destinos
 na raiz são bloqueados.
 
-**Delete** exige origem não vazia e destino local existente. Antes de executar,
-confira os volumes montados e a lista em **Show Details**. A aplicação faz uma
+**Espelhar** exige origem não vazia e destino local existente. Antes de executar,
+confira os volumes montados e a lista nos detalhes da confirmação. A aplicação faz uma
 simulação, pede confirmação e repete a simulação. Uma falha, troca de diretório,
 alteração na lista de exclusões ou mais de 1.000 exclusões bloqueia a operação.
 O limite de exclusões da cópia é a quantidade aprovada.
@@ -78,7 +89,7 @@ O limite de exclusões da cópia é a quantidade aprovada.
 A prévia não congela o sistema de arquivos. Alterações após a última verificação
 podem mudar os arquivos afetados. O limite não impede sobrescritas. A comparação
 de dispositivo e inode não identifica um volume já desmontado antes da prévia.
-Mantenha um backup independente e use **Dry run** para simular sem copiar.
+Mantenha um backup independente e use **Simular** para simular sem copiar.
 
 Opções extras aceitas incluem `--checksum`, `--update`, `--ignore-existing`,
 `--one-file-system`, `--exclude="My Files"` e `--include=PATTERN`.
@@ -131,8 +142,8 @@ instala as dependências (PyQt6, PyYAML) e inicia a aplicação.
 - Seleção de diretório local (source)
 - Input com histórico de destinos recentes (salvo em `~/.config/rsync-gui/config.yaml`)
 - Opções personalizáveis:
-  - Dry run (`--dry-run`)
-  - Delete (`--delete`)
+  - Simular (`--dry-run`)
+  - Espelhar (`--delete`)
   - Compress (`-z`)
   - Keep partial (`--partial`)
   - Bandwidth limit (`--bwlimit`)
