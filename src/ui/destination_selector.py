@@ -15,16 +15,16 @@ class DestinationSelector(QWidget):
         self._combo.setEditable(True)
         self._combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self._combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self._combo.setAccessibleName("Destino")
-        self._combo.lineEdit().setPlaceholderText("Pasta local ou usuário@servidor:/pasta")
+        self._combo.setAccessibleName("Destination")
+        self._combo.lineEdit().setPlaceholderText("Local folder or user@host:/path")
         self._combo.lineEdit().setClearButtonEnabled(True)
         self._combo.currentTextChanged.connect(self.path_changed.emit)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._combo, 1)
-        self._browse_btn = QPushButton(icon("folder"), " Procurar")
-        self._browse_btn.setAccessibleName("Procurar pasta de destino")
+        self._browse_btn = QPushButton(icon("folder"), " Browse")
+        self._browse_btn.setAccessibleName("Browse for destination folder")
         self._browse_btn.clicked.connect(self._browse)
         layout.addWidget(self._browse_btn)
 
@@ -32,7 +32,7 @@ class DestinationSelector(QWidget):
         self._combo.setCurrentIndex(-1)
 
     def _browse(self):
-        path = QFileDialog.getExistingDirectory(self, "Selecionar pasta de destino")
+        path = QFileDialog.getExistingDirectory(self, "Select destination folder")
         if path:
             self.path = path
 

@@ -12,8 +12,8 @@ from PyQt6.QtGui import QColor
 from ..core.storage import HISTORY_LIMIT, Storage, JobRecord
 
 
-STATUS = {"Completed": "Concluída", "Cancelled": "Cancelada", "Failed": "Falha",
-          "Simulated": "Simulação", "Partial": "Parcial"}
+STATUS = {"Completed": "Completed", "Cancelled": "Cancelled", "Failed": "Failed",
+          "Simulated": "Dry run", "Partial": "Partial"}
 
 
 class HistoryPanel(QWidget):
@@ -29,9 +29,9 @@ class HistoryPanel(QWidget):
         toolbar = QHBoxLayout()
         self._search = QLineEdit()
         self._search.setClearButtonEnabled(True)
-        self._search.setPlaceholderText("Buscar por pasta, data ou resultado")
+        self._search.setPlaceholderText("Search by folder, date or status")
         toolbar.addWidget(self._search, 1)
-        self._reuse = QPushButton("Reutilizar pastas")
+        self._reuse = QPushButton("Reuse folders")
         self._reuse.setEnabled(False)
         self._reuse.clicked.connect(self._restore)
         toolbar.addWidget(self._reuse)
@@ -45,7 +45,7 @@ class HistoryPanel(QWidget):
         self._search.textChanged.connect(self._filter)
         self._table.itemSelectionChanged.connect(self._selection_changed)
         self._table.setHorizontalHeaderLabels(
-            ["Data e hora", "Origem", "Destino", "Tráfego", "Duração", "Resultado"]
+            ["Date and time", "Source", "Destination", "Traffic", "Duration", "Status"]
         )
         self._table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -90,9 +90,9 @@ class HistoryPanel(QWidget):
                           for col in (0, 1, 2, 5))
             self._table.setRowHidden(row, not visible)
             count += int(visible)
-        noun = "registro" if count == 1 else "registros"
-        self._info.setText(f"{count} {noun}  ·  Reutilizar pastas restaura apenas os caminhos."
-                           if count else ("Nenhum resultado." if text else "Nenhuma operação registrada."))
+        noun = "job" if count == 1 else "jobs"
+        self._info.setText(f"{count} {noun}  ·  Reuse folders to start with the same paths and default settings."
+                           if count else ("No matching jobs." if text else "No jobs yet."))
         self._selection_changed()
 
     def add_job(self, job: JobRecord) -> None:
@@ -118,7 +118,7 @@ class HistoryPanel(QWidget):
         self._table.setItem(row, 3, QTableWidgetItem(traffic))
         label = STATUS.get(job.status, job.status)
         if "dry_run" in job.options.split() and job.status != "Simulated":
-            label = f"Simulação · {label}"
+            label = f"Dry run · {label}"
         if job.exit_code not in (None, 0):
             label += f" ({job.exit_code})"
         status = QTableWidgetItem(label)

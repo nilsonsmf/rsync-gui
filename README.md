@@ -1,111 +1,29 @@
 # Rsync GUI
 
-Interface gráfica para o **rsync** construída com Python e PyQt6.
+**English** · [Português (Brasil)](README.pt-BR.md)
 
-## 0.5.1 — interface em português
+A Python and PyQt6 desktop app for running **rsync** on Linux. Copy the contents of a local folder to another folder or an SSH destination, preview changes, and review past jobs.
 
-![Janela de sincronização com dados de exemplo](docs/sincronizacao.png)
+![Rsync GUI showing a dry run with example paths](docs/sincronizacao.png)
 
-1. Escolha a **Origem** e o **Destino**. Use **Procurar** para pastas locais ou digite o destino SSH.
-2. **Copiar e atualizar** mantém os arquivos extras no destino. **Espelhar** também remove os extras e exige confirmação. Os dois modos podem substituir arquivos.
-3. Use **Simular** para ver as mudanças sem alterar arquivos. Para executar, clique em **Sincronizar** ou **Revisar espelhamento**.
-4. Em **Opções avançadas**, configure compressão, arquivos parciais, limite de velocidade e filtros. O número no botão indica quantas opções estão ativas.
+## Getting started
 
-Em **Histórico**, pesquise por pasta, data ou resultado. Selecione uma linha e clique em **Reutilizar pastas** para preencher os caminhos em modo de cópia, sem opções avançadas e sem iniciar a operação.
+1. Choose **Source** and **Destination**. Use **Browse** for local folders or enter an SSH destination such as `user@host:/backup`.
+2. Choose **Copy and update** to keep extra files at the destination. Choose **Mirror** to remove them. Both modes can overwrite files.
+3. Select **Dry run** to preview changes without copying or deleting files.
+4. Select **Sync now** to copy, or **Review mirror** to inspect the proposed deletions before confirming.
 
-## Progresso global e log
+**Advanced options** lets you compress data, keep partial files, set a bandwidth limit in KiB/s, and enter filters. The number on the button shows how many options are active.
 
-Durante a cópia, a janela exibe o progresso global do rsync, os bytes processados,
-a velocidade, o tempo decorrido e a estimativa de tempo restante (ETA). O total
-pode mudar enquanto o rsync descobre arquivos. Os bytes processados podem
-diferir do tráfego registrado no histórico.
+In **History**, search by folder, date, or status. Select a job and click **Reuse folders** to load its paths in copy mode with default options. This does not start a transfer.
 
-A barra permanece indeterminada durante a prévia e até a primeira medição.
-Somente uma cópia concluída com sucesso chega a 100%. Uma simulação não
-contabiliza progresso real. Quando a linha de resumo informa duração em vez
-de tempo restante, o painel mostra um traço no campo ETA.
+## Requirements
 
-A interface agrupa as atualizações a cada 100 ms e mantém até 5.000 linhas
-recentes. Os valores de progresso ficam no painel, separados dos nomes de
-arquivos, avisos e erros. **Copiar log** copia o texto exibido e **Limpar**
-limpa a visualização sem alterar o histórico de operações.
+- Linux, Python 3.10 or later, and rsync 3.1 or later
+- Python virtual environment support and pip
+- PyQt6 and PyYAML, installed by the scripts below
 
-## Histórico e recuperação do YAML
-
-O painel mostra as últimas **100 tentativas** em ordem decrescente de conclusão.
-Cada execução gera uma linha, inclusive quando há duas prévias internas. A duração
-inclui a validação e o tempo de confirmação. A coluna **Status** distingue cópia,
-simulação, transferência parcial, falha e cancelamento. Códigos de erro aparecem
-entre parênteses. **Tráfego** soma bytes enviados e recebidos pelo rsync. Um traço
-indica que o resumo não estava disponível.
-
-Apenas cópias concluídas atualizam os 10 destinos recentes. O histórico mantém
-caminhos, horário, opções das caixas de seleção, duração, tráfego e resultado.
-Novos registros não incluem o texto livre das opções extras nem a saída do processo.
-
-O arquivo `~/.config/rsync-gui/config.yaml` é atualizado por substituição atômica
-com permissões `0600`. Um bloqueio coordena instâncias simultâneas. O formato
-anterior é convertido na próxima gravação. Simulações antigas com o prefixo
-`-avh --progress --dry-run` são reclassificadas. Os demais registros preservam
-o resultado original.
-
-Se houver dados inválidos, a aplicação carrega os registros válidos e preserva
-os bytes originais em `config.yaml.corrupt-*` antes de gravar. Erros de sintaxe
-podem impedir a leitura de todo o histórico. Versões desconhecidas não são
-sobrescritas. Se a gravação falhar, confira o aviso no log. A linha permanece
-visível na sessão e o resultado da transferência é preservado.
-
-## Cancelamento e recuperação
-
-No Linux, **Interromper** interrompe a prévia ou a transferência em andamento. O
-aplicativo envia SIGINT ao grupo local do rsync, aguarda um segundo, envia
-SIGTERM e aguarda mais um segundo antes de usar SIGKILL. A janela continua
-respondendo durante a espera. Para fechar durante uma operação, confirme a
-interrupção ou selecione **Continuar operação** para manter a cópia em andamento.
-
-**Cancelada** indica que a operação foi interrompida. Arquivos já copiados
-ou excluídos permanecem alterados. O controle de processos abrange o grupo
-local, incluindo o cliente SSH que permaneça nesse grupo. Ele não confirma o
-encerramento de processos remotos. Uma chamada de sistema bloqueada em disco
-ou rede pode adiar o encerramento.
-
-Os códigos 23, 24 e 25 em cópias reais indicam transferência parcial. Confira
-o log e corrija a causa antes de tentar novamente.
-
-## Segurança operacional
-
-A origem deve ser um diretório local absoluto. O aplicativo copia seu **conteúdo**.
-Use um destino local absoluto ou `[usuario@]host:/diretorio` para cópias via SSH
-com autenticação já configurada. O caminho remoto aceita letras ASCII, números,
-pontos, barras, hífens e sublinhados. Diretórios locais sobrepostos e destinos
-na raiz são bloqueados.
-
-**Espelhar** exige origem não vazia e destino local existente. Antes de executar,
-confira os volumes montados e a lista nos detalhes da confirmação. A aplicação faz uma
-simulação, pede confirmação e repete a simulação. Uma falha, troca de diretório,
-alteração na lista de exclusões ou mais de 1.000 exclusões bloqueia a operação.
-O limite de exclusões da cópia é a quantidade aprovada.
-
-A prévia não congela o sistema de arquivos. Alterações após a última verificação
-podem mudar os arquivos afetados. O limite não impede sobrescritas. A comparação
-de dispositivo e inode não identifica um volume já desmontado antes da prévia.
-Mantenha um backup independente e use **Simular** para simular sem copiar.
-
-Opções extras aceitas incluem `--checksum`, `--update`, `--ignore-existing`,
-`--one-file-system`, `--exclude="My Files"` e `--include=PATTERN`.
-
-## Testes
-
-Execute `python3 -m unittest discover -s tests -v` na raiz. A integração usa
-diretórios temporários. Testes dependentes de rsync ou PyQt6 são ignorados
-quando esses componentes não estão disponíveis.
-
-## Requisitos
-
-- Python 3.10+
-- rsync 3.1 ou superior instalado no sistema (`sudo apt install rsync`)
-
-## Instalação
+## Installation
 
 ```bash
 git clone https://github.com/nilsonsmf/rsync-gui.git rsync-gui
@@ -114,95 +32,83 @@ chmod +x install.sh
 sudo ./install.sh
 ```
 
-O `install.sh` copia a aplicação para `/opt/rsync-gui/`, instala as dependências
-de sistema (rsync, python3, pip), cria o ambiente virtual, e gera:
+The installer installs system dependencies, copies the application to `/opt/rsync-gui/`, creates a virtual environment, and adds a launcher in `/usr/local/bin/rsync-gui`, a desktop entry, and an SVG icon.
 
-- Lançador em `/usr/local/bin/rsync-gui`
-- Atalho no menu de aplicações (`.desktop`)
-- Ícone SVG
+**When updating**, be aware that the installer removes the previous installation before creating the new virtual environment.
 
-Após a instalação, execute com:
+Launch from the applications menu or run `rsync-gui`.
 
-```bash
-rsync-gui
-```
+### Run from source
 
-## Execução sem instalação (desenvolvimento)
+From the repository root, with rsync already installed, run the following commands.
 
 ```bash
 chmod +x run.sh
 ./run.sh
 ```
 
-O script `run.sh` cria automaticamente um ambiente virtual (`.venv`),
-instala as dependências (PyQt6, PyYAML) e inicia a aplicação.
+The script creates `.venv` if needed, installs the Python dependencies, and starts the app.
 
-## Funcionalidades
+## Safety and mirroring
 
-- Seleção de diretório local (source)
-- Input com histórico de destinos recentes (salvo em `~/.config/rsync-gui/config.yaml`)
-- Opções personalizáveis:
-  - Simular (`--dry-run`)
-  - Espelhar (`--delete`)
-  - Compress (`-z`)
-  - Keep partial (`--partial`)
-  - Bandwidth limit (`--bwlimit`)
-  - Opções extras validadas
-- Progresso global com velocidade e estimativa de tempo restante
-- Log em tempo real com as 5.000 linhas mais recentes
-- Botão para cancelar a transferência
-- Histórico das últimas 100 tentativas, incluindo simulações, falhas e cancelamentos
-- Tratamento de erros (rsync não encontrado, código de saída, etc.)
-- Dark theme
+The source must be an absolute local path. The app copies the folder's **contents**. Choose an absolute local destination or use `[user@]host:/directory` with SSH authentication already configured. Remote paths accept ASCII letters, digits, periods, slashes, hyphens, and underscores. Local folders must not overlap. Root destinations are blocked.
 
-## Estrutura do projeto
+**Mirror** requires a nonempty source and an existing local destination. Check the mounted volumes and inspect the deletion list in the confirmation dialog. The app runs a dry run, requests confirmation, then repeats the dry run. It blocks the transfer if either preview fails, a directory changes identity, the deletion list changes, or the list exceeds 1,000 entries. The approved count sets the deletion limit.
 
-```
-rsync-gui/
-├── install.sh             # Instalação no sistema (Linux)
-├── run.sh                 # Execução local (desenvolvimento)
-├── requirements.txt       # PyQt6, PyYAML
-├── icons/
-│   └── rsync-gui.svg      # Ícone SVG
-└── src/
-    ├── __init__.py
-    ├── __main__.py        # Entry point
-    ├── app.py             # Bootstrap da aplicação Qt
-    ├── core/
-    │   ├── config.py      # Modelo RsyncConfig (dataclass)
-    │   ├── progress_parser.py  # Métricas de progresso e fila de saída
-    │   ├── job.py              # Estados e códigos de saída
-    │   ├── preview.py          # Prévia e revalidação das exclusões
-    │   ├── process.py          # Supervisão do grupo de processos
-    │   ├── rsync_worker.py     # QThread para execução assíncrona do rsync
-    │   ├── storage.py          # Persistência YAML (histórico, destinos)
-    │   └── theme.py            # Dark theme (Fusion + QPalette + QSS)
-    └── ui/
-        ├── destination_selector.py  # QComboBox com histórico de destinos
-        ├── directory_selector.py    # Seletor de diretório com Browse
-        ├── history_panel.py         # Tabela dos últimos 5 jobs
-        ├── options_panel.py         # Painel de opções do rsync
-        ├── progress_panel.py        # Barra de progresso + log
-        └── main_window.py           # Janela principal
+A preview does not freeze the filesystem. Changes after the last check can affect which files are deleted. The limit does not prevent overwrites. Device and inode checks cannot detect a volume that was already unmounted before the first preview. Keep an independent backup.
+
+Supported extra options include `--checksum`, `--update`, `--ignore-existing`, `--one-file-system`, `--exclude="My Files"`, and `--include=PATTERN`.
+
+## Progress and activity log
+
+During a transfer, the app displays overall progress, bytes processed, speed, elapsed time, and estimated time remaining. The total may change as rsync discovers files. Processed bytes can differ from network traffic.
+
+The progress bar is indeterminate until the first measurement. Only successful copies reach 100%. Dry runs do not count as copies. The app hides stale estimates and avoids treating elapsed time in summary lines as an ETA.
+
+The interface batches updates every 100 ms and retains up to 5,000 recent lines. **Copy log** copies the displayed text. **Clear** clears the view without changing job history.
+
+## History and YAML recovery
+
+The app keeps the **100 most recent attempts**, newest first. Each attempt produces one row, even when mirroring requires two previews. Duration includes validation and confirmation time. **Status** distinguishes completed copies, dry runs, partial transfers, failures, and cancellations. Error codes appear in parentheses. **Traffic** sums bytes sent and received. A dash means the summary was unavailable.
+
+Only successful copies update the 10 recent destinations. History stores paths, time, selected flags, duration, traffic, and outcome. New records omit free-form arguments and process output.
+
+The app atomically replaces `~/.config/rsync-gui/config.yaml` with permissions `0600`. A lock coordinates concurrent instances. The next write migrates legacy files. Old jobs with the prefix `-avh --progress --dry-run` are reclassified as dry runs. Other records retain their original status.
+
+If a file contains invalid data, the app loads valid entries and saves the original bytes in `config.yaml.corrupt-*` before writing. Syntax errors can prevent recovery of the entire history. Unknown versions are never overwritten. If a write fails, check the activity log. The row remains visible for the session and the transfer result is preserved.
+
+## Stopping a job
+
+**Stop** interrupts the current preview or transfer. On Linux the app sends SIGINT to the local process group, waits one second, sends SIGTERM, then waits another second before using SIGKILL. The interface remains responsive. When closing the window, confirm the interruption or select **Keep running**.
+
+**Cancelled** does not undo copies or deletions. The local process group includes the SSH client if it remains in that group. Remote process termination is not confirmed. Blocked disk or network calls can delay shutdown.
+
+Exit codes 23, 24, and 25 indicate partial transfers during real copies. Check the log and fix the cause before retrying.
+
+## Development
+
+Run the tests from the repository root.
+
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
-## Princípios de design
+Integration tests use temporary directories. Tests requiring rsync or PyQt6 are skipped when the corresponding dependency is missing.
 
-- **SOLID**: single responsibility (cada classe tem um propósito único),
-  open/closed, segregação de interface
-- **Modular**: componentes desacoplados e reutilizáveis
-- **Clean Code**: nomes expressivos, funções pequenas, sem comentários
+| Location | Purpose |
+| --- | --- |
+| `src/__main__.py`, `src/app.py` | Application entry point and Qt startup |
+| `src/core/config.py`, `src/core/preview.py` | Path validation, command arguments, and deletion previews |
+| `src/core/process.py`, `src/core/rsync_worker.py`, `src/core/job.py` | Process supervision, asynchronous execution, and outcomes |
+| `src/core/progress_parser.py`, `src/core/storage.py` | Progress, buffered output, and YAML persistence |
+| `src/ui/`, `src/core/theme.py` | Window, selectors, options, history, icons, progress, and styling |
+| `tests/` | Unit, integration, and GUI tests |
 
-## Opção padrão do rsync
+The default copy options are `-av --info=progress2 --no-human-readable --out-format="File: %n%L"`. To change fixed arguments, see `DEFAULT_RSYNC_OPTIONS` in `src/core/config.py`.
 
-- `-av --info=progress2 --no-human-readable --out-format="File: %n%L"` (resumo em bytes, formatado no histórico)
+## Uninstall
 
-## Personalização
-
-Para adicionar opções fixas ao rsync, edite `DEFAULT_RSYNC_OPTIONS`
-em `src/core/config.py`.
-
-## Desinstalação
+The following command removes the system installation and keeps your user configuration.
 
 ```bash
 sudo rm -rf /opt/rsync-gui /usr/local/bin/rsync-gui /usr/local/share/applications/rsync-gui.desktop /usr/local/share/icons/hicolor/scalable/apps/rsync-gui.svg
@@ -210,4 +116,4 @@ sudo rm -rf /opt/rsync-gui /usr/local/bin/rsync-gui /usr/local/share/application
 
 ---
 
-> **Disclaimer:** Este projeto foi desenvolvido com assistência de inteligência artificial.
+This project was developed with AI assistance.

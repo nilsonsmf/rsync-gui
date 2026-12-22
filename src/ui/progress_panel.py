@@ -30,7 +30,7 @@ class ProgressPanel(QFrame):
         self._bar.valueChanged.connect(lambda value: self._percent.setText(f"{max(0, value)}%"))
         self._bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._bar.setValue(0)
-        self._status = QLabel("Aguardando início")
+        self._status = QLabel("Ready")
         self._status.setWordWrap(True)
         self._status.setObjectName("field")
         self._metrics = QLabel()
@@ -41,7 +41,7 @@ class ProgressPanel(QFrame):
         self._log = QPlainTextEdit()
         self._log.setReadOnly(True)
         self._log.setMinimumHeight(80)
-        self._log.setPlaceholderText("Os arquivos e avisos da próxima operação aparecerão aqui.")
+        self._log.setPlaceholderText("Files and warnings will appear here when you start a job.")
         self._log.setMaximumBlockCount(5000)
         self._buffer = None
         self._latest = None
@@ -54,13 +54,13 @@ class ProgressPanel(QFrame):
         symbol = QLabel()
         symbol.setPixmap(icon("terminal", "#67e3c3").pixmap(18, 18))
         controls.addWidget(symbol)
-        controls.addWidget(QLabel("Registro de atividade"))
+        controls.addWidget(QLabel("Activity log"))
         controls.addStretch()
-        copy = QPushButton(icon("copy"), " Copiar log")
+        copy = QPushButton(icon("copy"), " Copy log")
         copy.setObjectName("flat")
         copy.clicked.connect(lambda: QApplication.clipboard().setText(self._log.toPlainText()))
         controls.addWidget(copy)
-        clear = QPushButton("Limpar")
+        clear = QPushButton("Clear")
         clear.setObjectName("flat")
         clear.clicked.connect(self._log.clear)
         controls.addWidget(clear)
@@ -108,11 +108,11 @@ class ProgressPanel(QFrame):
         seconds = int(time.monotonic() - self._started)
         hours, rest = divmod(seconds, 3600)
         minutes, seconds = divmod(rest, 60)
-        text = f"Tempo {hours}:{minutes:02}:{seconds:02}"
+        text = f"Elapsed {hours}:{minutes:02}:{seconds:02}"
         if progress:
-            text += f"    Processado {format_bytes(progress.transferred)}"
+            text += f"    Processed {format_bytes(progress.transferred)}"
             if not final and time.monotonic() - self._sample_time < 5:
-                text += f"    Velocidade {progress.rate}    Restante {progress.remaining or '—'}"
+                text += f"    Speed {progress.rate}    ETA {progress.remaining or '—'}"
         self._metrics.setText(text)
 
     def detach(self):
@@ -150,5 +150,5 @@ class ProgressPanel(QFrame):
         self._bar.setValue(0)
         self._metrics.clear()
         self._metrics.hide()
-        self._status.setText("Em andamento…")
+        self._status.setText("Running…")
         self._log.clear()
