@@ -10,14 +10,14 @@ class DirectorySelector(QWidget):
     def __init__(
         self,
         placeholder: str = "",
-        dialog_title: str = "Selecionar pasta de origem",
+        dialog_title: str = "Select source folder",
         show_browse: bool = True,
     ):
         super().__init__()
         self._dialog_title = dialog_title
         self._path = QLineEdit()
         self.setFocusProxy(self._path)
-        self._path.setAccessibleName("Origem")
+        self._path.setAccessibleName("Source")
         self._path.setClearButtonEnabled(True)
         self._path.setPlaceholderText(placeholder)
         self._path.textChanged.connect(self.path_changed.emit)
@@ -27,8 +27,8 @@ class DirectorySelector(QWidget):
         layout.addWidget(self._path)
 
         if show_browse:
-            self._browse_btn = QPushButton(icon("folder"), " Procurar")
-            self._browse_btn.setAccessibleName("Procurar pasta de origem")
+            self._browse_btn = QPushButton(icon("folder"), " Browse")
+            self._browse_btn.setAccessibleName("Browse for source folder")
             self._browse_btn.clicked.connect(self._browse)
             layout.addWidget(self._browse_btn)
 

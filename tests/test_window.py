@@ -82,7 +82,7 @@ class WindowTests(unittest.TestCase):
         with patch("src.core.rsync_worker.RsyncWorker._execute", execute):
             self.window.show()
             self.window._run_rsync()
-            self.wait_until(lambda: self.window._progress._status.text() == "Sincronizando…")
+            self.wait_until(lambda: self.window._progress._status.text() == "Syncing…")
             self.window.close()
             self.window._close_prompt.button(QMessageBox.StandardButton.Cancel).click()
             self.assertFalse(self.window._stopping)
@@ -93,7 +93,7 @@ class WindowTests(unittest.TestCase):
             self.assertTrue(self.window.isVisible())
             self.wait_until(lambda: not self.window.isVisible())
             self.assertIsNone(self.window._worker)
-            self.assertEqual(self.window._progress._status.text(), "Cancelada")
+            self.assertEqual(self.window._progress._status.text(), "Cancelled")
 
     def test_stop_during_second_preview(self):
         calls = []
@@ -110,13 +110,13 @@ class WindowTests(unittest.TestCase):
             self.wait_until(lambda: self.window._worker is None)
         self.assertEqual(len(calls), 2)
         self.assertTrue(all("--dry-run" in args for args in calls))
-        self.assertEqual(self.window._progress._status.text(), "Cancelada")
+        self.assertEqual(self.window._progress._status.text(), "Cancelled")
 
     def test_failure_then_retry(self):
         self.window._options._delete.setChecked(False)
         with patch("src.core.rsync_worker.RsyncWorker._execute",
                    side_effect=[PermissionError("denied"), 23, 0]):
-            for expected in ("Falha", "Transferência parcial", "Concluída"):
+            for expected in ("Failed", "Partial transfer", "Completed"):
                 self.window._run_rsync()
                 self.wait_until(lambda: self.window._worker is None)
                 self.assertTrue(self.window._progress._status.text().startswith(expected))
@@ -125,7 +125,7 @@ class WindowTests(unittest.TestCase):
         jobs = self.window._storage.get_job_history()
         self.assertEqual([j.status for j in jobs], ["Completed", "Partial", "Failed"])
         self.assertEqual([j.exit_code for j in jobs], [0, 23, None])
-        self.assertEqual(self.window._history._table.item(1, 5).text(), "Parcial (23)")
+        self.assertEqual(self.window._history._table.item(1, 5).text(), "Partial (23)")
 
     def test_preview_failure(self):
         with patch("src.core.rsync_worker.RsyncWorker._execute", return_value=23):
@@ -158,7 +158,7 @@ class WindowTests(unittest.TestCase):
                 patch.object(self.window._storage, "add_job", side_effect=OSError("disk full")):
             self.window._run_rsync()
             self.wait_until(lambda: self.window._worker is None)
-        self.assertEqual(self.window._progress._status.text(), "Concluída")
+        self.assertEqual(self.window._progress._status.text(), "Completed")
         self.assertIn("disk full", self.window._progress._log.toPlainText())
         self.assertTrue(self.window._run_btn.isEnabled())
         self.assertEqual(self.window._history._table.rowCount(), 1)
@@ -174,10 +174,10 @@ class WindowTests(unittest.TestCase):
         panel._refresh()
         self.assertEqual(panel._bar.value(), 50)
         self.assertIn("3.00MB/s", panel._metrics.text())
-        self.assertIn("Restante 0:00:01", panel._metrics.text())
+        self.assertIn("ETA 0:00:01", panel._metrics.text())
         panel._sample_time -= 6
         panel._refresh()
-        self.assertNotIn("Restante", panel._metrics.text())
+        self.assertNotIn("ETA", panel._metrics.text())
         buf.update(Progress(2048, 100, "3.00MB/s", None))
         buf.append("last line")
         panel.detach()
@@ -185,7 +185,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(panel._bar.value(), 99)
         self.assertFalse(panel._timer.isActive())
         self.assertIn("last line", panel._log.toPlainText())
-        self.assertNotIn("Restante", panel._metrics.text())
+        self.assertNotIn("ETA", panel._metrics.text())
 
     def test_progress_does_not_flood_log(self):
         def execute(worker, args, consume):
@@ -202,7 +202,7 @@ class WindowTests(unittest.TestCase):
         self.assertIn("2.0 KiB", panel._metrics.text())
         self.assertIn("File: example", panel._log.toPlainText())
         self.assertNotIn("65%", panel._log.toPlainText())
-        self.assertIn("Concluída", panel._log.toPlainText())
+        self.assertIn("Completed", panel._log.toPlainText())
 
     def test_mode_and_path_guards(self):
         w = self.window
@@ -258,3 +258,13 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(panel.to_config().compress)
         self.assertEqual(panel.to_config().bwlimit, "")
         self.assertTrue(panel.to_config().delete)
+
+    def test_english_interface(self):
+        window = self.window
+        self.assertEqual(window._nav.button(1).text().strip(), "History")
+        self.assertEqual(window._simulate.text().strip(), "Dry run")
+        self.assertEqual(window._run_btn.text().strip(), "Review mirror")
+        window._options.set_copy_mode()
+        self.assertEqual(window._run_btn.text().strip(), "Sync now")
+        self.assertEqual(window._options._dialog.windowTitle(), "Advanced options")
+        self.assertEqual(window._history._table.horizontalHeaderItem(5).text(), "Status")

@@ -64,7 +64,7 @@ class MainWindow(QMainWindow):
         top.addStretch()
         self._pages = QStackedWidget()
         self._nav = QButtonGroup(self)
-        for index, (name, symbol) in enumerate((("Sincronização", "sync"), ("Histórico", "history"))):
+        for index, (name, symbol) in enumerate((("Sync", "sync"), ("History", "history"))):
             button = QPushButton(icon(symbol), " " + name)
             button.setObjectName("nav")
             button.setCheckable(True)
@@ -90,9 +90,9 @@ class MainWindow(QMainWindow):
         grid.setContentsMargins(18, 16, 18, 16)
         grid.setHorizontalSpacing(15)
         grid.setVerticalSpacing(12)
-        self._source = DirectorySelector(placeholder="Pasta local de origem")
+        self._source = DirectorySelector(placeholder="Local source folder")
         self._dest = DestinationSelector(self._storage)
-        for i, (name, selector) in enumerate((("Origem", self._source), ("Destino", self._dest))):
+        for i, (name, selector) in enumerate((("Source", self._source), ("Destination", self._dest))):
             label = QLabel(name)
             label.setObjectName("field")
             grid.addWidget(label, i, 0)
@@ -105,13 +105,13 @@ class MainWindow(QMainWindow):
         body.addWidget(folders)
 
         heading = QHBoxLayout()
-        title = QLabel("Modo de sincronização")
+        title = QLabel("Sync mode")
         title.setObjectName("title")
         heading.addWidget(title)
         heading.addStretch()
         self._options = OptionsPanel()
         self._options.changed.connect(self._update_actions)
-        self._advanced = QPushButton(icon("settings"), " Opções avançadas")
+        self._advanced = QPushButton(icon("settings"), " Advanced options")
         self._advanced.setObjectName("flat")
         self._advanced.clicked.connect(self._options.edit)
         heading.addWidget(self._advanced)
@@ -124,12 +124,12 @@ class MainWindow(QMainWindow):
         self._tip.setObjectName("caption")
         self._tip.setWordWrap(True)
         actions.addWidget(self._tip, 1)
-        self._simulate = QPushButton(icon("eye"), " Simular")
+        self._simulate = QPushButton(icon("eye"), " Dry run")
         self._simulate.clicked.connect(lambda: self._run_rsync(dry_run=True))
-        self._simulate.setToolTip("Mostra as mudanças sem copiar ou excluir arquivos.")
-        self._run_btn = QPushButton(icon("play", "#112821"), " Sincronizar")
+        self._simulate.setToolTip("Preview changes without copying or deleting files.")
+        self._run_btn = QPushButton(icon("play", "#112821"), " Sync now")
         self._run_btn.clicked.connect(lambda: self._run_rsync())
-        self._stop_btn = QPushButton("Interromper")
+        self._stop_btn = QPushButton("Stop")
         self._stop_btn.setObjectName("danger")
         self._stop_btn.clicked.connect(self._stop_rsync)
         actions.addWidget(self._simulate)
@@ -150,7 +150,7 @@ class MainWindow(QMainWindow):
         self._options.reset()
         self._options.set_copy_mode()
         self._progress.clear()
-        self._progress.set_status("Aguardando início")
+        self._progress.set_status("Ready")
         self._source.path = source
         self._dest.path = destination
         self._nav.button(0).click()
@@ -160,25 +160,25 @@ class MainWindow(QMainWindow):
         busy = self._worker is not None
         cfg = self._options.to_config()
         count = sum(map(bool, (cfg.partial, cfg.compress, cfg.bwlimit, cfg.extra_options)))
-        self._advanced.setText(" Opções avançadas" + (f" ({count})" if count else ""))
+        self._advanced.setText(" Advanced options" + (f" ({count})" if count else ""))
         src, dst = self._source.path, self._dest.path
         blocked = ""
         if not src or not dst:
-            blocked = "Informe a origem e o destino para começar."
+            blocked = "Choose a source and destination to get started."
         elif not src.startswith("/"):
-            blocked = "A origem deve ser uma pasta local com caminho absoluto."
+            blocked = "Enter the full path to a local source folder."
         elif not dst.startswith("/") and not REMOTE.fullmatch(dst):
-            blocked = "Use uma pasta local absoluta ou usuário@servidor:/pasta."
+            blocked = "Enter an absolute path or user@host:/path."
         elif cfg.delete and not dst.startswith("/"):
-            blocked = "Espelhamento disponível apenas para destinos locais."
+            blocked = "Mirroring requires a local destination."
         elif src.rstrip("/") == dst.rstrip("/") or not dst.rstrip("/"):
-            blocked = "Escolha um destino diferente da origem e da raiz."
-        self._tip.setText(blocked or "Simule primeiro para conferir as mudanças.")
-        self._hint.setText("Você revisará as exclusões antes de confirmar o espelhamento."
-                           if cfg.delete else "O conteúdo da origem será copiado para o destino.")
+            blocked = "Choose a destination other than the source or root folder."
+        self._tip.setText(blocked or "Use Dry run to preview changes first.")
+        self._hint.setText("Review the files to be deleted before confirming the mirror."
+                           if cfg.delete else "The contents of the source folder will be copied to the destination.")
         self._hint.setStyleSheet("color: #ffb39d; font-size: 13px;" if cfg.delete else
                                  "color: #a3b4c9; font-size: 13px;")
-        self._run_btn.setText(" Revisar espelhamento" if cfg.delete else " Sincronizar")
+        self._run_btn.setText(" Review mirror" if cfg.delete else " Sync now")
         self._run_btn.setObjectName("danger" if cfg.delete else "primary")
         self._run_btn.style().unpolish(self._run_btn)
         self._run_btn.style().polish(self._run_btn)
@@ -190,8 +190,8 @@ class MainWindow(QMainWindow):
         self._advanced.setEnabled(not busy)
         self._nav.button(1).setEnabled(not busy)
         if busy:
-            self._tip.setText("Simulação sem alterações." if self._last_config.dry_run else
-                              "Interromper não desfaz as alterações já realizadas.")
+            self._tip.setText("Dry run in progress. No files will change." if self._last_config.dry_run else
+                              "Stopping will not undo changes already made.")
 
     def _run_rsync(self, dry_run=False) -> None:
         if self._worker or self._closing:
@@ -207,7 +207,7 @@ class MainWindow(QMainWindow):
     def _start(self, approved=None) -> None:
         self._stopping = False
         cfg = self._last_config
-        self._progress.set_status("Preparando…")
+        self._progress.set_status("Preparing…")
         for widget in (self._source, self._dest, self._options, self._run_btn):
             widget.setEnabled(False)
         self._stop_btn.setEnabled(True)
@@ -222,10 +222,10 @@ class MainWindow(QMainWindow):
         if self._stopping:
             return
         if state is JobState.PREVIEWING:
-            self._progress.set_status("Verificando exclusões…")
-            self._progress.event_log("Verificando exclusões…")
+            self._progress.set_status("Checking deletions…")
+            self._progress.event_log("Checking deletions…")
         else:
-            label = "Simulando…" if self._last_config.dry_run else "Sincronizando…"
+            label = "Previewing changes…" if self._last_config.dry_run else "Syncing…"
             self._progress.set_status(label)
             self._progress.event_log(label)
             if not self._last_config.dry_run:
@@ -235,7 +235,7 @@ class MainWindow(QMainWindow):
         if self._worker and not self._stopping:
             self._stopping = True
             self._stop_btn.setEnabled(False)
-            self._progress.set_status("Interrompendo…")
+            self._progress.set_status("Stopping…")
             self._worker.stop()
 
     def closeEvent(self, event) -> None:
@@ -249,11 +249,11 @@ class MainWindow(QMainWindow):
         if self._close_prompt or not self._worker.isRunning():
             return
         buttons = QMessageBox.StandardButton
-        prompt = QMessageBox(QMessageBox.Icon.Warning, "Transferência em andamento",
-                             "Interromper e fechar? As mudanças já feitas serão mantidas.",
+        prompt = QMessageBox(QMessageBox.Icon.Warning, "Transfer in progress",
+                             "Stop and close? Changes already made will remain.",
                              buttons.Yes | buttons.Cancel, self)
-        prompt.button(buttons.Yes).setText("Interromper e fechar")
-        prompt.button(buttons.Cancel).setText("Continuar operação")
+        prompt.button(buttons.Yes).setText("Stop and close")
+        prompt.button(buttons.Cancel).setText("Keep running")
         prompt.setDefaultButton(buttons.Cancel)
         self._close_prompt = prompt
         prompt.finished.connect(self._close_answer)
@@ -269,20 +269,20 @@ class MainWindow(QMainWindow):
     def _confirm(self, plan: Preview) -> bool:
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle("Revisar espelhamento")
+        box.setWindowTitle("Review mirror")
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(
-            f"Origem: {plan.config.source}\nDestino: {plan.config.destination}\n\n"
-            f"Itens que serão excluídos no destino: {len(plan.deletions)}.\n"
-            "Arquivos alterados poderão ser substituídos. Confira os volumes montados. "
-            "Esta operação não pode ser desfeita."
+            f"Source: {plan.config.source}\nDestination: {plan.config.destination}\n\n"
+            f"Items to delete at the destination: {len(plan.deletions)}.\n"
+            "Changed files may be overwritten. Check the mounted volumes. "
+            "This operation cannot be undone."
         )
         if plan.deletions:
             box.setDetailedText("\n".join(repr(name) for name in plan.deletions))
         buttons = QMessageBox.StandardButton
         box.setStandardButtons(buttons.Yes | buttons.Cancel)
-        box.button(buttons.Yes).setText("Confirmar espelhamento")
-        box.button(buttons.Cancel).setText("Cancelar")
+        box.button(buttons.Yes).setText("Confirm mirror")
+        box.button(buttons.Cancel).setText("Cancel")
         box.setDefaultButton(buttons.Cancel)
         return box.exec() == buttons.Yes
 
@@ -308,7 +308,7 @@ class MainWindow(QMainWindow):
             status = "Cancelled"
         elif result is None:
             status = "Failed"
-            self._progress.append_log(f"Erro: {worker.error}")
+            self._progress.append_log(f"Error: {worker.error}")
         elif worker.state is JobState.PARTIAL:
             status = "Partial"
         elif worker.state is JobState.FAILED:
@@ -320,11 +320,11 @@ class MainWindow(QMainWindow):
 
         message = STATUS[status]
         if status == "Simulated":
-            message = "Simulação concluída. Nenhum arquivo foi alterado."
+            message = "Dry run complete. No files were changed."
         elif status == "Partial":
-            message = "Transferência parcial"
+            message = "Partial transfer"
         elif status == "Failed" and not worker.exit_code:
-            message = "Falha. Confira o registro de atividade."
+            message = "Failed. Check the activity log."
         if worker.exit_code:
             message += f": {exit_message(worker.exit_code)}"
         self._progress.set_status(message)
@@ -352,6 +352,6 @@ class MainWindow(QMainWindow):
         try:
             self._storage.add_job(record)
         except (OSError, yaml.YAMLError, ValueError, RecursionError) as exc:
-            self._progress.append_log(f"Não foi possível salvar o histórico: {exc}")
+            self._progress.append_log(f"Could not save history: {exc}")
         if self._storage.warning:
             self._progress.append_log(self._storage.warning)
