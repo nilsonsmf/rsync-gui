@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
 )
 
-from ..core.storage import Storage, JobRecord
+from ..core.storage import HISTORY_LIMIT, Storage, JobRecord
 
 
 class HistoryPanel(QGroupBox):
@@ -16,9 +16,9 @@ class HistoryPanel(QGroupBox):
         self._storage = storage
 
         layout = QVBoxLayout(self)
-        self._table = QTableWidget(0, 5)
+        self._table = QTableWidget(0, 6)
         self._table.setHorizontalHeaderLabels(
-            ["Time", "Source", "Destination", "Data", "Duration"]
+            ["Time", "Source", "Destination", "Traffic", "Duration", "Status"]
         )
         self._table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -36,6 +36,7 @@ class HistoryPanel(QGroupBox):
         h.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
 
+        h.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self._table)
         for job in self._storage.get_job_history():
             self._add_row(job)
@@ -43,7 +44,7 @@ class HistoryPanel(QGroupBox):
     def add_job(self, job: JobRecord) -> None:
         self._table.insertRow(0)
         self._set_row(0, job)
-        while self._table.rowCount() > 5:
+        while self._table.rowCount() > HISTORY_LIMIT:
             self._table.removeRow(self._table.rowCount() - 1)
 
     def _add_row(self, job: JobRecord) -> None:
@@ -55,17 +56,26 @@ class HistoryPanel(QGroupBox):
         self._table.setItem(row, 0, QTableWidgetItem(job.timestamp))
         self._table.setItem(row, 1, QTableWidgetItem(job.source))
         self._table.setItem(row, 2, QTableWidgetItem(job.destination))
-        total = job.bytes_sent + job.bytes_received
-        self._table.setItem(row, 3, QTableWidgetItem(self._format_size(total)))
+        traffic = "—"
+        if job.bytes_sent is not None and job.bytes_received is not None:
+            traffic = self._format_size(job.bytes_sent + job.bytes_received)
+        self._table.setItem(row, 3, QTableWidgetItem(traffic))
+        label = job.status
+        if "dry_run" in job.options.split() and label != "Simulated":
+            label = f"Simulation: {label}"
+        if job.exit_code not in (None, 0):
+            label += f" ({job.exit_code})"
+        status = QTableWidgetItem(label)
+        self._table.setItem(row, 5, status)
         self._table.setItem(row, 4, QTableWidgetItem(self._format_time(job.elapsed_seconds)))
 
     @staticmethod
     def _format_size(b: int) -> str:
-        for unit in ("B", "KB", "MB", "GB", "TB"):
+        for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
             if b < 1024:
                 return f"{b:.1f}{unit}"
-            b //= 1024
-        return f"{b:.1f}PB"
+            b /= 1024
+        return f"{b:.1f}PiB"
 
     @staticmethod
     def _format_time(s: int) -> str:

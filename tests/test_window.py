@@ -49,11 +49,15 @@ class WindowTests(unittest.TestCase):
     def test_reject(self):
         calls = self.run_job(False)
         self.assertEqual(len(calls), 1)
+        job, = self.window._storage.get_job_history()
+        self.assertEqual(job.status, "Cancelled")
         self.assertIn("--dry-run", calls[0])
 
     def test_confirm(self):
         calls = self.run_job(True)
         self.assertEqual(len(calls), 3)
+        job, = self.window._storage.get_job_history()
+        self.assertEqual(job.status, "Completed")
         self.assertIn("--dry-run", calls[0])
         self.assertIn("--dry-run", calls[1])
         self.assertIn("--max-delete=1", calls[2])
@@ -118,4 +122,43 @@ class WindowTests(unittest.TestCase):
                 self.assertTrue(self.window._progress._status.text().startswith(expected))
                 self.assertTrue(self.window._run_btn.isEnabled())
                 self.assertFalse(self.window._stop_btn.isEnabled())
-        self.assertEqual(len(self.window._storage.get_job_history()), 1)
+        jobs = self.window._storage.get_job_history()
+        self.assertEqual([j.status for j in jobs], ["Completed", "Partial", "Failed"])
+        self.assertEqual([j.exit_code for j in jobs], [0, 23, None])
+        self.assertEqual(self.window._history._table.item(1, 5).text(), "Partial (23)")
+
+    def test_preview_failure(self):
+        with patch("src.core.rsync_worker.RsyncWorker._execute", return_value=23):
+            self.window._run_rsync()
+            self.wait_until(lambda: self.window._worker is None)
+        job, = self.window._storage.get_job_history()
+        self.assertEqual((job.status, job.exit_code), ("Failed", 23))
+
+    def test_simulated_history(self):
+        def execute(worker, args, consume):
+            self.assertIn("--no-human-readable", args)
+            consume("sent 1536 bytes  received 20 bytes  3112 bytes/sec")
+            return 0
+
+        self.window._options._dry_run.setChecked(True)
+        self.window._options._extra.setText("--exclude=private-pattern")
+        with patch("src.core.rsync_worker.RsyncWorker._execute", execute):
+            self.window._run_rsync()
+            self.wait_until(lambda: self.window._worker is None)
+        job, = self.window._storage.get_job_history()
+        self.assertEqual(job.status, "Simulated")
+        self.assertNotIn("private-pattern", job.options)
+        self.assertEqual((job.bytes_sent, job.bytes_received), (1536, 20))
+        self.assertEqual(self.window._history._table.item(0, 3).text(), "1.5KiB")
+        self.assertEqual(self.window._storage.get_recent_destinations(), [])
+
+    def test_disk_full_does_not_change_result(self):
+        self.window._options._delete.setChecked(False)
+        with patch("src.core.rsync_worker.RsyncWorker._execute", return_value=0), \
+                patch.object(self.window._storage, "add_job", side_effect=OSError("disk full")):
+            self.window._run_rsync()
+            self.wait_until(lambda: self.window._worker is None)
+        self.assertEqual(self.window._progress._status.text(), "Completed")
+        self.assertIn("disk full", self.window._progress._log.toPlainText())
+        self.assertTrue(self.window._run_btn.isEnabled())
+        self.assertEqual(self.window._history._table.rowCount(), 1)

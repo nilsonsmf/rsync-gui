@@ -2,7 +2,32 @@
 
 Interface gráfica para o **rsync** construída com Python e PyQt6.
 
-## 0.3.0-dev — cancelamento e recuperação
+## 0.4.0-dev — histórico e recuperação do YAML
+
+O painel mostra as últimas **100 tentativas** em ordem decrescente de conclusão.
+Cada execução gera uma linha, inclusive quando há duas prévias internas. A duração
+inclui a validação e o tempo de confirmação. A coluna **Status** distingue cópia,
+simulação, transferência parcial, falha e cancelamento. Códigos de erro aparecem
+entre parênteses. **Traffic** soma bytes enviados e recebidos pelo rsync. Um traço
+indica que o resumo não estava disponível.
+
+Apenas cópias concluídas atualizam os 10 destinos recentes. O histórico mantém
+caminhos, horário, opções das caixas de seleção, duração, tráfego e resultado.
+Novos registros não incluem o texto livre das opções extras nem a saída do processo.
+
+O arquivo `~/.config/rsync-gui/config.yaml` é atualizado por substituição atômica
+com permissões `0600`. Um bloqueio coordena instâncias simultâneas. O formato
+anterior é convertido na próxima gravação. Simulações antigas com o prefixo
+`-avh --progress --dry-run` são reclassificadas. Os demais registros preservam
+o resultado original.
+
+Se houver dados inválidos, a aplicação carrega os registros válidos e preserva
+os bytes originais em `config.yaml.corrupt-*` antes de gravar. Erros de sintaxe
+podem impedir a leitura de todo o histórico. Versões desconhecidas não são
+sobrescritas. Se a gravação falhar, confira o aviso no log. A linha permanece
+visível na sessão e o resultado da transferência é preservado.
+
+## Cancelamento e recuperação
 
 No Linux, **Stop** interrompe a prévia ou a transferência em andamento. O
 aplicativo envia SIGINT ao grupo local do rsync, aguarda um segundo, envia
@@ -17,8 +42,7 @@ encerramento de processos remotos. Uma chamada de sistema bloqueada em disco
 ou rede pode adiar o encerramento.
 
 Os códigos 23, 24 e 25 em cópias reais indicam transferência parcial. Confira
-o log e corrija a causa antes de tentar novamente. Somente cópias com saída
-zero entram no histórico.
+o log e corrija a causa antes de tentar novamente.
 
 ## Segurança operacional
 
@@ -99,7 +123,7 @@ instala as dependências (PyQt6, PyYAML) e inicia a aplicação.
 - Barra de progresso (parse da saída `--progress` do rsync)
 - Log completo da execução em tempo real
 - Botão para cancelar a transferência
-- Histórico das últimas 5 cópias concluídas (timestamp, diretórios, dados trafegados, duração)
+- Histórico das últimas 100 tentativas, incluindo simulações, falhas e cancelamentos
 - Tratamento de erros (rsync não encontrado, código de saída, etc.)
 - Dark theme
 
@@ -143,7 +167,7 @@ rsync-gui/
 
 ## Opção padrão do rsync
 
-- `-avh --progress` (arquivos, recursivo, verbose, human-readable, progresso)
+- `-av --progress --no-human-readable` (resumo em bytes, formatado no histórico)
 
 ## Personalização
 
