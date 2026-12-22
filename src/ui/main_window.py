@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QMainWindow,
     QWidget,
@@ -16,6 +16,7 @@ from .destination_selector import DestinationSelector
 from .options_panel import OptionsPanel
 from .progress_panel import ProgressPanel
 from .history_panel import HistoryPanel
+from ..core.job import JobState, exit_message
 from ..core.preview import Preview
 from ..core.rsync_worker import RsyncWorker
 from ..core.config import RsyncConfig
@@ -25,13 +26,15 @@ from ..core.storage import Storage
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Rsync GUI 0.2.0-dev")
+        self.setWindowTitle("Rsync GUI 0.3.0-dev")
         self.setMinimumSize(780, 620)
 
         self._storage = Storage()
         self._worker: RsyncWorker | None = None
         self._last_config: RsyncConfig | None = None
-        self._cancelled = False
+        self._stopping = False
+        self._closing = False
+        self._close_prompt = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -70,6 +73,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._history)
 
     def _run_rsync(self) -> None:
+        if self._worker or self._closing:
+            return
         self._last_config = replace(
             self._options.to_config(), source=self._source.path,
             destination=self._dest.path,
@@ -78,34 +83,59 @@ class MainWindow(QMainWindow):
         self._start()
 
     def _start(self, approved=None) -> None:
-        self._cancelled = False
+        self._stopping = False
         cfg = self._last_config
-        checking = cfg.delete and not cfg.dry_run
-        self._progress.set_status("Checking and syncing..." if approved else (
-            "Checking deletions..." if checking else "Running..."
-        ))
+        self._progress.set_status("Starting...")
         for widget in (self._source, self._dest, self._options, self._run_btn):
             widget.setEnabled(False)
         self._stop_btn.setEnabled(True)
         self._worker = RsyncWorker(cfg, approved)
+        self._worker.phase_changed.connect(self._phase_changed)
         self._worker.progress_updated.connect(self._progress.set_progress)
         self._worker.output_line.connect(self._progress.append_log)
         self._worker.finished.connect(self._on_finished)
         self._worker.start()
 
+    def _phase_changed(self, state: JobState) -> None:
+        if self._stopping:
+            return
+        if state is JobState.PREVIEWING:
+            self._progress.set_status("Checking deletions...")
+        else:
+            self._progress.set_status("Simulating..." if self._last_config.dry_run else "Running...")
+
     def _stop_rsync(self) -> None:
-        if self._worker:
-            self._cancelled = True
+        if self._worker and not self._stopping:
+            self._stopping = True
             self._stop_btn.setEnabled(False)
             self._progress.set_status("Stopping...")
             self._worker.stop()
 
     def closeEvent(self, event) -> None:
-        if self._worker:
-            event.ignore()
-            self._progress.append_log("Stop the current job before closing.")
+        if self._worker is None:
+            super().closeEvent(event)
             return
-        super().closeEvent(event)
+        event.ignore()
+        if self._stopping:
+            self._closing = True
+            return
+        if self._close_prompt or not self._worker.isRunning():
+            return
+        buttons = QMessageBox.StandardButton
+        prompt = QMessageBox(QMessageBox.Icon.Warning, "Transfer in progress",
+                             "Stop and close? Changes already made will remain.",
+                             buttons.Yes | buttons.Cancel, self)
+        prompt.setDefaultButton(buttons.Cancel)
+        self._close_prompt = prompt
+        prompt.finished.connect(self._close_answer)
+        prompt.open()
+
+    def _close_answer(self, answer: int) -> None:
+        self._close_prompt.deleteLater()
+        self._close_prompt = None
+        if answer == QMessageBox.StandardButton.Yes and self._worker:
+            self._closing = True
+            self._stop_rsync()
 
     def _confirm(self, plan: Preview) -> bool:
         box = QMessageBox(self)
@@ -126,24 +156,31 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self) -> None:
         worker = self._worker
+        if self._close_prompt:
+            self._close_prompt.reject()
         worker.deleteLater()
         self._stop_btn.setEnabled(False)
         result = worker.result
-        if not self._cancelled and isinstance(result, Preview) and self._confirm(result):
+        if isinstance(result, Preview) and not self._stopping and self._confirm(result):
             self._start(result)
             return
 
         self._worker = None
         for widget in (self._source, self._dest, self._options, self._run_btn):
             widget.setEnabled(True)
-        if self._cancelled or isinstance(result, Preview):
+        if self._closing:
+            QTimer.singleShot(0, self.close)
+        if worker.state is JobState.CANCELLED or isinstance(result, Preview):
             self._progress.set_status("Cancelled")
         elif result is None:
             self._progress.set_status("Failed")
             self._progress.append_log(f"ERROR: {worker.error}")
         elif result.return_code:
-            self._progress.set_status(f"Failed (exit {result.return_code})")
-        elif self._last_config.dry_run:
+            label = "Partial transfer" if worker.state is JobState.PARTIAL else "Failed"
+            message = f"{label}: {exit_message(result.return_code)}"
+            self._progress.set_status(message)
+            self._progress.append_log(message)
+        elif worker.state is JobState.SIMULATED:
             self._progress.set_status("Simulation complete. No files copied.")
         else:
             self._progress.set_status("Completed")

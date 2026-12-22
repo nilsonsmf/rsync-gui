@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass, replace
 
 from .config import RsyncConfig
+from .job import exit_message
 
 
 @dataclass(frozen=True)
@@ -32,8 +33,9 @@ def preview(config: RsyncConfig, execute) -> Preview:
             if len(removed) > 1000:
                 raise ValueError("More than 1000 deletions. Review the directories.")
 
-    if execute(args, collect) != 0:
-        raise ValueError("Preview failed. No synchronization started.")
+    code = execute(args, collect)
+    if code:
+        raise ValueError(f"Preview failed: {exit_message(code)}. No synchronization started.")
     if before != identities(cfg):
         raise ValueError("Directory changed during preview.")
     return Preview(cfg, before, tuple(sorted(removed)))
