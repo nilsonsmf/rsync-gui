@@ -6,6 +6,12 @@ from .config import RsyncConfig
 from .job import exit_message
 
 
+class PreviewFailed(ValueError):
+    def __init__(self, code: int):
+        self.code = code
+        super().__init__(f"Preview failed: {exit_message(code)}. No synchronization started.")
+
+
 @dataclass(frozen=True)
 class Preview:
     config: RsyncConfig
@@ -35,7 +41,7 @@ def preview(config: RsyncConfig, execute) -> Preview:
 
     code = execute(args, collect)
     if code:
-        raise ValueError(f"Preview failed: {exit_message(code)}. No synchronization started.")
+        raise PreviewFailed(code)
     if before != identities(cfg):
         raise ValueError("Directory changed during preview.")
     return Preview(cfg, before, tuple(sorted(removed)))

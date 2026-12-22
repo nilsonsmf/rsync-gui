@@ -1,5 +1,4 @@
 import re
-import time
 from dataclasses import dataclass
 
 from PyQt6.QtCore import QThread, pyqtSignal
@@ -7,21 +6,18 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from .job import JobState, outcome
 from .process import Cancelled, ProcessRunner
 from .config import RsyncConfig
-from .preview import Preview, prepare
+from .preview import Preview, PreviewFailed, prepare
 from .progress_parser import RsyncProgressParser
 
 
 @dataclass
 class RsyncResult:
     return_code: int = 0
-    bytes_sent: int = 0
-    bytes_received: int = 0
-    elapsed_seconds: float = 0.0
-    options: str = ""
+    bytes_sent: int | None = None
+    bytes_received: int | None = None
 
 
-_SENT_RE = re.compile(r"sent\s+([\d,]+)\s+bytes")
-_RECV_RE = re.compile(r"received\s+([\d,]+)\s+bytes")
+_TOTALS = re.compile(r"^sent +([0-9]+) bytes +received +([0-9]+) bytes(?: +|$)")
 
 
 class RsyncWorker(QThread):
@@ -37,6 +33,7 @@ class RsyncWorker(QThread):
         self.state = JobState.STARTING
         self.result: RsyncResult | Preview | None = None
         self.error = ""
+        self.exit_code = None
 
     def run(self) -> None:
         try:
@@ -52,20 +49,17 @@ class RsyncWorker(QThread):
                 return
             self.state = JobState.RUNNING
             self.phase_changed.emit(self.state)
-            result = RsyncResult(options=" ".join(plan))
-            start = time.monotonic()
+            result = RsyncResult()
 
             def parse(line):
                 percent = RsyncProgressParser.parse(line)
                 if percent is not None:
                     self.progress_updated.emit(percent)
-                if sent := _SENT_RE.search(line):
-                    result.bytes_sent = int(sent[1].replace(",", ""))
-                if received := _RECV_RE.search(line):
-                    result.bytes_received = int(received[1].replace(",", ""))
+                if totals := _TOTALS.match(line):
+                    result.bytes_sent, result.bytes_received = map(int, totals.groups())
 
             result.return_code = self._execute(plan, parse)
-            result.elapsed_seconds = time.monotonic() - start
+            self.exit_code = result.return_code
             self.result = result
             self.state = outcome(result.return_code, self._config.dry_run)
         except Cancelled:
@@ -73,6 +67,8 @@ class RsyncWorker(QThread):
         except Exception as exc:
             # Exceptions must never escape the Python entry point of a QThread.
             self.state = JobState.FAILED
+            if isinstance(exc, PreviewFailed):
+                self.exit_code = exc.code
             self.error = f"{type(exc).__name__}: {exc}"
 
     def _execute(self, args, consume) -> int:

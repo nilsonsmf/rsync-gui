@@ -1,7 +1,7 @@
 from PyQt6.QtWidgets import QWidget, QHBoxLayout, QComboBox
 from PyQt6.QtCore import pyqtSignal
 
-from ..core.storage import Storage
+from ..core.storage import DESTINATION_LIMIT, Storage
 
 
 class DestinationSelector(QWidget):
@@ -33,7 +33,8 @@ class DestinationSelector(QWidget):
             self._combo.removeItem(idx)
         self._combo.insertItem(0, dest)
         self._combo.setCurrentIndex(0)
-        self._storage.add_destination(dest)
+        while self._combo.count() > DESTINATION_LIMIT:
+            self._combo.removeItem(self._combo.count() - 1)
 
     @property
     def path(self) -> str:

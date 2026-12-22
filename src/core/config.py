@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 
-DEFAULT_RSYNC_OPTIONS = ["-avh", "--progress"]
+DEFAULT_RSYNC_OPTIONS = ["-av", "--progress", "--no-human-readable"]
 FLAGS = {"--checksum", "--update", "--ignore-existing", "--one-file-system"}
 REMOTE = re.compile(r"(?:[\w.][\w.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*:(/[^\s]*)")
 

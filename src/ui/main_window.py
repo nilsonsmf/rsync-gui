@@ -1,4 +1,7 @@
+import time
 from dataclasses import replace
+
+import yaml
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
@@ -19,14 +22,14 @@ from .history_panel import HistoryPanel
 from ..core.job import JobState, exit_message
 from ..core.preview import Preview
 from ..core.rsync_worker import RsyncWorker
-from ..core.config import RsyncConfig
+from ..core.config import REMOTE, RsyncConfig
 from ..core.storage import Storage
 
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Rsync GUI 0.3.0-dev")
+        self.setWindowTitle("Rsync GUI 0.4.0-dev")
         self.setMinimumSize(780, 620)
 
         self._storage = Storage()
@@ -36,6 +39,8 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._close_prompt = None
         self._setup_ui()
+        if self._storage.warning:
+            self._progress.append_log(self._storage.warning)
 
     def _setup_ui(self) -> None:
         central = QWidget()
@@ -75,6 +80,7 @@ class MainWindow(QMainWindow):
     def _run_rsync(self) -> None:
         if self._worker or self._closing:
             return
+        self._started = time.monotonic()
         self._last_config = replace(
             self._options.to_config(), source=self._source.path,
             destination=self._dest.path,
@@ -171,28 +177,48 @@ class MainWindow(QMainWindow):
         if self._closing:
             QTimer.singleShot(0, self.close)
         if worker.state is JobState.CANCELLED or isinstance(result, Preview):
-            self._progress.set_status("Cancelled")
+            status = "Cancelled"
         elif result is None:
-            self._progress.set_status("Failed")
+            status = "Failed"
             self._progress.append_log(f"ERROR: {worker.error}")
-        elif result.return_code:
-            label = "Partial transfer" if worker.state is JobState.PARTIAL else "Failed"
-            message = f"{label}: {exit_message(result.return_code)}"
-            self._progress.set_status(message)
-            self._progress.append_log(message)
+        elif worker.state is JobState.PARTIAL:
+            status = "Partial"
+        elif worker.state is JobState.FAILED:
+            status = "Failed"
         elif worker.state is JobState.SIMULATED:
-            self._progress.set_status("Simulation complete. No files copied.")
+            status = "Simulated"
         else:
-            self._progress.set_status("Completed")
-            cfg = self._last_config
-            record = self._storage.make_record(
-                source=cfg.source, destination=cfg.destination, options=result.options,
-                bytes_sent=result.bytes_sent, bytes_received=result.bytes_received,
-                elapsed_seconds=int(result.elapsed_seconds), status="Completed",
-            )
-            try:
-                self._storage.add_job(record)
-                self._history.add_job(record)
-                self._dest.add_destination(cfg.destination)
-            except OSError as exc:
-                self._progress.append_log(f"Could not save history: {exc}")
+            status = "Completed"
+
+        message = {"Simulated": "Simulation complete. No files copied.",
+                   "Partial": "Partial transfer"}.get(status, status)
+        if worker.exit_code:
+            message += f": {exit_message(worker.exit_code)}"
+            self._progress.append_log(message)
+        self._progress.set_status(message)
+        self._record_job(worker, status)
+
+    def _record_job(self, worker: RsyncWorker, status: str) -> None:
+        cfg = self._last_config
+        flags = [name for name in ("dry_run", "delete", "compress", "partial")
+                 if getattr(cfg, name)]
+        destination = cfg.destination
+        if not destination.startswith("/") and not REMOTE.fullmatch(destination):
+            destination = "(invalid destination)"
+        record = self._storage.make_record(
+            source=cfg.source if cfg.source.startswith("/") else "(invalid source)",
+            destination=destination, options=" ".join(flags),
+            bytes_sent=getattr(worker.result, "bytes_sent", None),
+            bytes_received=getattr(worker.result, "bytes_received", None),
+            elapsed_seconds=int(time.monotonic() - self._started),
+            status=status, exit_code=worker.exit_code,
+        )
+        self._history.add_job(record)
+        if status == "Completed":
+            self._dest.add_destination(destination)
+        try:
+            self._storage.add_job(record)
+        except (OSError, yaml.YAMLError, ValueError, RecursionError) as exc:
+            self._progress.append_log(f"Could not save history: {exc}")
+        if self._storage.warning:
+            self._progress.append_log(self._storage.warning)
