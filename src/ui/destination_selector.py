@@ -37,7 +37,7 @@ class DestinationSelector(QWidget):
 
     @property
     def path(self) -> str:
-        return self._combo.currentText().strip()
+        return self._combo.currentText()
 
     @path.setter
     def path(self, value: str) -> None:

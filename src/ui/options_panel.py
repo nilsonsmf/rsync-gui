@@ -20,14 +20,14 @@ class OptionsPanel(QGroupBox):
         self._partial = QCheckBox("Keep partial (--partial)")
 
         bw_layout = QHBoxLayout()
-        bw_layout.addWidget(QLabel("Bandwidth limit (KB/s):"))
+        bw_layout.addWidget(QLabel("Bandwidth limit (KiB/s):"))
         self._bwlimit = QLineEdit()
         self._bwlimit.setPlaceholderText("e.g. 1000")
         bw_layout.addWidget(self._bwlimit)
         bw_layout.addStretch()
 
         self._extra = QLineEdit()
-        self._extra.setPlaceholderText("Extra rsync options...")
+        self._extra.setPlaceholderText("--checksum --update --ignore-existing --one-file-system --exclude=PATTERN --include=PATTERN")
 
         layout = QVBoxLayout(self)
         layout.addWidget(self._dry_run)

@@ -2,6 +2,34 @@
 
 Interface gráfica para o **rsync** construída com Python e PyQt6.
 
+## 0.2.0-dev — segurança operacional
+
+A origem deve ser um diretório local absoluto. O aplicativo copia seu **conteúdo**.
+Use um destino local absoluto ou `[usuario@]host:/diretorio` para cópias via SSH
+com autenticação já configurada. O caminho remoto aceita letras ASCII, números,
+pontos, barras, hífens e sublinhados. Diretórios locais sobrepostos e destinos
+na raiz são bloqueados.
+
+**Delete** exige origem não vazia e destino local existente. Antes de executar,
+confira os volumes montados e a lista em **Show Details**. A aplicação faz uma
+simulação, pede confirmação e repete a simulação. Uma falha, troca de diretório,
+alteração na lista de exclusões ou mais de 1.000 exclusões bloqueia a operação.
+O limite de exclusões da cópia é a quantidade aprovada.
+
+A prévia não congela o sistema de arquivos. Alterações após a última verificação
+podem mudar os arquivos afetados. O limite não impede sobrescritas. A comparação
+de dispositivo e inode não identifica um volume já desmontado antes da prévia.
+Mantenha um backup independente e use **Dry run** para simular sem copiar.
+
+Opções extras aceitas incluem `--checksum`, `--update`, `--ignore-existing`,
+`--one-file-system`, `--exclude="My Files"` e `--include=PATTERN`.
+
+## Testes
+
+Execute `python3 -m unittest discover -s tests -v` na raiz. A integração usa
+diretórios temporários. Testes dependentes de rsync ou PyQt6 são ignorados
+quando esses componentes não estão disponíveis.
+
 ## Requisitos
 
 - Python 3.10+
@@ -10,7 +38,7 @@ Interface gráfica para o **rsync** construída com Python e PyQt6.
 ## Instalação
 
 ```bash
-git clone <repo-url> rsync-gui
+git clone https://github.com/nilsonsmf/rsync-gui.git rsync-gui
 cd rsync-gui
 chmod +x install.sh
 sudo ./install.sh
@@ -49,11 +77,11 @@ instala as dependências (PyQt6, PyYAML) e inicia a aplicação.
   - Compress (`-z`)
   - Keep partial (`--partial`)
   - Bandwidth limit (`--bwlimit`)
-  - Opções extras em texto livre
+  - Opções extras validadas
 - Barra de progresso (parse da saída `--progress` do rsync)
 - Log completo da execução em tempo real
 - Botão para cancelar a transferência
-- Histórico dos últimos 5 jobs (timestamp, diretórios, dados trafegados, duração)
+- Histórico das últimas 5 cópias concluídas (timestamp, diretórios, dados trafegados, duração)
 - Tratamento de erros (rsync não encontrado, código de saída, etc.)
 - Dark theme
 

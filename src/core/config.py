@@ -1,10 +1,27 @@
-from dataclasses import dataclass, field
+import os
+import re
+import shlex
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 
 DEFAULT_RSYNC_OPTIONS = ["-avh", "--progress"]
+FLAGS = {"--checksum", "--update", "--ignore-existing", "--one-file-system"}
+REMOTE = re.compile(r"(?:[\w.][\w.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*:(/[^\s]*)")
 
 
-@dataclass
+def extra_args(text: str) -> list[str]:
+    args = shlex.split(text)
+    for arg in args:
+        if arg in FLAGS:
+            continue
+        name, _, pattern = arg.partition("=")
+        if name not in {"--exclude", "--include"} or not pattern or "\0" in pattern:
+            raise ValueError(f"Unsupported option: {arg}")
+    return args
+
+
+@dataclass(frozen=True)
 class RsyncConfig:
     source: str = ""
     destination: str = ""
@@ -15,20 +32,52 @@ class RsyncConfig:
     partial: bool = False
     bwlimit: str = ""
 
-    def build_args(self) -> list[str]:
-        args = list(DEFAULT_RSYNC_OPTIONS)
+    def validated(self) -> "RsyncConfig":
+        extra_args(self.extra_options)
+        if self.bwlimit and not re.fullmatch(r"[1-9][0-9]{0,8}", self.bwlimit):
+            raise ValueError("Bandwidth must be a positive integer in KiB/s.")
+        if not Path(self.source).is_absolute():
+            raise ValueError("Select an absolute local source path.")
+        src = Path(self.source).resolve(strict=True)
+        if not src.is_dir() or not os.access(src, os.R_OK | os.X_OK):
+            raise ValueError("Source must be a readable directory.")
+        remote = REMOTE.fullmatch(self.destination)
+        if remote:
+            path = remote[1]
+            if self.delete:
+                raise ValueError("Delete is only supported for local destinations.")
+            if (not re.fullmatch(r"/[a-zA-Z0-9_./-]+", path)
+                    or not Path(path).parts[1:] or ".." in Path(path).parts):
+                raise ValueError("Choose a non-root remote directory without special characters.")
+            return replace(self, source=str(src))
+        target = Path(self.destination)
+        if not target.is_absolute():
+            raise ValueError("Use an absolute path or [user@]host:/directory.")
+        dst = target.resolve(strict=self.delete)
+        if dst == Path("/") or src == dst or src in dst.parents or dst in src.parents:
+            raise ValueError("Root, identical and overlapping directories are unsafe.")
+        parent = dst if dst.exists() else dst.parent
+        if not parent.is_dir() or not os.access(parent, os.W_OK | os.X_OK):
+            raise ValueError("Destination or its parent must be a writable directory.")
+        if self.delete and not any(src.iterdir()):
+            raise ValueError("Cannot mirror an empty source. Check the mount.")
+        return replace(self, source=str(src), destination=str(dst))
+
+    def build_args(self, approved: int | None = None, *, listing: bool = False) -> list[str]:
+        args = ["-a", "--itemize-changes", "--out-format=%i|%n"] if listing else list(DEFAULT_RSYNC_OPTIONS)
         if self.dry_run:
             args.append("--dry-run")
         if self.delete:
             args.append("--delete")
+            if not self.dry_run:
+                if approved is None or approved < 0:
+                    raise ValueError("Deletion preview required.")
+                args.append(f"--max-delete={approved or -1}")
         if self.compress:
             args.append("-z")
         if self.partial:
             args.append("--partial")
         if self.bwlimit:
-            args.extend(["--bwlimit", self.bwlimit.strip()])
-        if self.extra_options:
-            args.extend(self.extra_options.strip().split())
-        args.append(self.source.rstrip("/") + "/")
-        args.append(self.destination)
-        return args
+            args.append(f"--bwlimit={self.bwlimit}")
+        args.extend(extra_args(self.extra_options))
+        return [*args, "--", self.source.rstrip("/") + "/", self.destination]

@@ -1,3 +1,6 @@
+from dataclasses import replace
+
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QMainWindow,
     QWidget,
@@ -13,7 +16,8 @@ from .destination_selector import DestinationSelector
 from .options_panel import OptionsPanel
 from .progress_panel import ProgressPanel
 from .history_panel import HistoryPanel
-from ..core.rsync_worker import RsyncWorker, RsyncResult
+from ..core.preview import Preview
+from ..core.rsync_worker import RsyncWorker
 from ..core.config import RsyncConfig
 from ..core.storage import Storage
 
@@ -21,14 +25,13 @@ from ..core.storage import Storage
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Rsync GUI")
+        self.setWindowTitle("Rsync GUI 0.2.0-dev")
         self.setMinimumSize(780, 620)
 
         self._storage = Storage()
         self._worker: RsyncWorker | None = None
         self._last_config: RsyncConfig | None = None
         self._cancelled = False
-        self._cleaned_up = False
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -36,7 +39,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
 
-        layout.addWidget(QLabel("Source (local directory):"))
+        layout.addWidget(QLabel("Source (contents of local directory):"))
         self._source = DirectorySelector(
             placeholder="/path/to/local/directory"
         )
@@ -67,91 +70,92 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._history)
 
     def _run_rsync(self) -> None:
-        source = self._source.path.strip()
-        dest = self._dest.path.strip()
-
-        if not source:
-            QMessageBox.warning(self, "Validation", "Select a source directory.")
-            return
-        if not dest:
-            QMessageBox.warning(self, "Validation", "Enter a destination.")
-            return
-
-        config = self._options.to_config()
-        config.source = source
-        config.destination = dest
-        self._last_config = config
-
-        self._cancelled = False
-        self._cleaned_up = False
+        self._last_config = replace(
+            self._options.to_config(), source=self._source.path,
+            destination=self._dest.path,
+        )
         self._progress.clear()
-        self._progress.set_status("Starting rsync...")
-        self._run_btn.setEnabled(False)
-        self._stop_btn.setEnabled(True)
+        self._start()
 
-        self._worker = RsyncWorker(config)
+    def _start(self, approved=None) -> None:
+        self._cancelled = False
+        cfg = self._last_config
+        checking = cfg.delete and not cfg.dry_run
+        self._progress.set_status("Checking and syncing..." if approved else (
+            "Checking deletions..." if checking else "Running..."
+        ))
+        for widget in (self._source, self._dest, self._options, self._run_btn):
+            widget.setEnabled(False)
+        self._stop_btn.setEnabled(True)
+        self._worker = RsyncWorker(cfg, approved)
         self._worker.progress_updated.connect(self._progress.set_progress)
         self._worker.output_line.connect(self._progress.append_log)
         self._worker.finished.connect(self._on_finished)
-        self._worker.error_occurred.connect(self._on_error)
         self._worker.start()
 
     def _stop_rsync(self) -> None:
         if self._worker:
             self._cancelled = True
+            self._stop_btn.setEnabled(False)
+            self._progress.set_status("Stopping...")
             self._worker.stop()
-            self._progress.append_log("--- Cancelled by user ---")
 
-    def _on_finished(self, result: RsyncResult) -> None:
-        if self._cleaned_up:
-            return
-
-        rc = result.return_code
-
-        if self._cancelled:
-            status = "Cancelled"
-        elif rc == 0:
-            status = "Completed"
-        else:
-            self._progress.append_log(f"rsync exited with code {rc}")
-            status = f"Failed (exit {rc})"
-
-        self._progress.set_status(status)
-
-        cfg = self._last_config
-        if cfg and rc == 0 and not self._cancelled:
-            record = self._storage.make_record(
-                source=cfg.source,
-                destination=cfg.destination,
-                options=" ".join(cfg.build_args()),
-                bytes_sent=result.bytes_sent,
-                bytes_received=result.bytes_received,
-                elapsed_seconds=int(result.elapsed_seconds),
-                status=status,
-            )
-            self._storage.add_job(record)
-            self._history.add_job(record)
-            self._dest.add_destination(cfg.destination)
-
-        self._cleanup_worker()
-
-    def _on_error(self, message: str) -> None:
-        if self._cleaned_up:
-            return
-        self._progress.append_log(f"ERROR: {message}")
-        self._progress.set_status("Failed to start")
-        self._cleanup_worker()
-
-    def _cleanup_worker(self) -> None:
-        if self._cleaned_up:
-            return
-        self._cleaned_up = True
-        self._run_btn.setEnabled(True)
-        self._stop_btn.setEnabled(False)
-        self._cancelled = False
+    def closeEvent(self, event) -> None:
         if self._worker:
-            self._worker.progress_updated.disconnect()
-            self._worker.output_line.disconnect()
-            self._worker.finished.disconnect()
-            self._worker.error_occurred.disconnect()
+            event.ignore()
+            self._progress.append_log("Stop the current job before closing.")
+            return
+        super().closeEvent(event)
+
+    def _confirm(self, plan: Preview) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Confirm mirror")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(
+            f"Copy contents of {plan.config.source} to {plan.config.destination}?\n"
+            f"Delete {len(plan.deletions)} extra entries and overwrite changed files. "
+            "Check that the correct volumes are mounted. This cannot be undone."
+        )
+        if plan.deletions:
+            box.setDetailedText("\n".join(ascii(name) for name in plan.deletions))
+        buttons = QMessageBox.StandardButton
+        box.setStandardButtons(buttons.Yes | buttons.Cancel)
+        box.setDefaultButton(buttons.Cancel)
+        return box.exec() == buttons.Yes
+
+    def _on_finished(self) -> None:
+        worker = self._worker
+        worker.deleteLater()
+        self._stop_btn.setEnabled(False)
+        result = worker.result
+        if not self._cancelled and isinstance(result, Preview) and self._confirm(result):
+            self._start(result)
+            return
+
         self._worker = None
+        for widget in (self._source, self._dest, self._options, self._run_btn):
+            widget.setEnabled(True)
+        if self._cancelled or isinstance(result, Preview):
+            self._progress.set_status("Cancelled")
+        elif result is None:
+            self._progress.set_status("Failed")
+            self._progress.append_log(f"ERROR: {worker.error}")
+        elif result.return_code:
+            self._progress.set_status(f"Failed (exit {result.return_code})")
+        elif self._last_config.dry_run:
+            self._progress.set_status("Simulation complete. No files copied.")
+        else:
+            self._progress.set_status("Completed")
+            cfg = self._last_config
+            record = self._storage.make_record(
+                source=cfg.source, destination=cfg.destination, options=result.options,
+                bytes_sent=result.bytes_sent, bytes_received=result.bytes_received,
+                elapsed_seconds=int(result.elapsed_seconds), status="Completed",
+            )
+            try:
+                self._storage.add_job(record)
+                self._history.add_job(record)
+                self._dest.add_destination(cfg.destination)
+            except OSError as exc:
+                self._progress.append_log(f"Could not save history: {exc}")
