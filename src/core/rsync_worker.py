@@ -7,7 +7,7 @@ from .job import JobState, outcome
 from .process import Cancelled, ProcessRunner
 from .config import RsyncConfig
 from .preview import Preview, PreviewFailed, prepare
-from .progress_parser import RsyncProgressParser
+from .progress_parser import OutputBuffer, RsyncProgressParser
 
 
 @dataclass
@@ -22,14 +22,13 @@ _TOTALS = re.compile(r"^sent +([0-9]+) bytes +received +([0-9]+) bytes(?: +|$)")
 
 class RsyncWorker(QThread):
     phase_changed = pyqtSignal(object)
-    progress_updated = pyqtSignal(int)
-    output_line = pyqtSignal(str)
 
     def __init__(self, config: RsyncConfig, approved: Preview | None = None):
         super().__init__()
         self._config = config
         self._approved = approved
         self._runner = ProcessRunner()
+        self.output = OutputBuffer()
         self.state = JobState.STARTING
         self.result: RsyncResult | Preview | None = None
         self.error = ""
@@ -52,9 +51,11 @@ class RsyncWorker(QThread):
             result = RsyncResult()
 
             def parse(line):
-                percent = RsyncProgressParser.parse(line)
-                if percent is not None:
-                    self.progress_updated.emit(percent)
+                progress = RsyncProgressParser.parse(line)
+                if progress is not None:
+                    self.output.update(progress)
+                    return
+                self.output.append(line)
                 if totals := _TOTALS.match(line):
                     result.bytes_sent, result.bytes_received = map(int, totals.groups())
 
@@ -73,7 +74,8 @@ class RsyncWorker(QThread):
 
     def _execute(self, args, consume) -> int:
         def output(line):
-            self.output_line.emit(line.encode(errors="backslashreplace").decode())
+            if self.state is JobState.PREVIEWING:
+                self.output.append(f"[Preview] {line}")
             consume(line)
 
         return self._runner.run(["rsync", *args], output)

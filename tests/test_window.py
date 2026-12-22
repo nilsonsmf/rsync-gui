@@ -162,3 +162,44 @@ class WindowTests(unittest.TestCase):
         self.assertIn("disk full", self.window._progress._log.toPlainText())
         self.assertTrue(self.window._run_btn.isEnabled())
         self.assertEqual(self.window._history._table.rowCount(), 1)
+
+    def test_live_progress_and_completion(self):
+        from src.core.progress_parser import OutputBuffer, Progress
+
+        panel = self.window._progress
+        buf = OutputBuffer()
+        panel.attach(buf)
+        panel.begin_transfer()
+        buf.update(Progress(1024, 50, "3.00MB/s", "0:00:01"))
+        panel._refresh()
+        self.assertEqual(panel._bar.value(), 50)
+        self.assertIn("3.00MB/s", panel._metrics.text())
+        self.assertIn("ETA 0:00:01", panel._metrics.text())
+        panel._sample_time -= 6
+        panel._refresh()
+        self.assertNotIn("ETA", panel._metrics.text())
+        buf.update(Progress(2048, 100, "3.00MB/s", None))
+        buf.append("last line")
+        panel.detach()
+        panel.finish(False)
+        self.assertEqual(panel._bar.value(), 99)
+        self.assertFalse(panel._timer.isActive())
+        self.assertIn("last line", panel._log.toPlainText())
+        self.assertNotIn("ETA", panel._metrics.text())
+
+    def test_progress_does_not_flood_log(self):
+        def execute(worker, args, consume):
+            consume("File: example")
+            consume("2048 65% 1.23MB/s 0:00:01")
+            return 0
+
+        self.window._options._delete.setChecked(False)
+        with patch("src.core.rsync_worker.RsyncWorker._execute", execute):
+            self.window._run_rsync()
+            self.wait_until(lambda: self.window._worker is None)
+        panel = self.window._progress
+        self.assertEqual(panel._bar.value(), 100)
+        self.assertIn("2.0 KiB", panel._metrics.text())
+        self.assertIn("File: example", panel._log.toPlainText())
+        self.assertNotIn("65%", panel._log.toPlainText())
+        self.assertIn("Completed", panel._log.toPlainText())
