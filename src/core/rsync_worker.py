@@ -1,11 +1,14 @@
+import os
 import re
 import subprocess
 import time
 from dataclasses import dataclass
+from threading import Event
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from .config import RsyncConfig
+from .preview import Preview, prepare
 from .progress_parser import RsyncProgressParser
 
 
@@ -15,6 +18,7 @@ class RsyncResult:
     bytes_sent: int = 0
     bytes_received: int = 0
     elapsed_seconds: float = 0.0
+    options: str = ""
 
 
 _SENT_RE = re.compile(r"sent\s+([\d,]+)\s+bytes")
@@ -24,66 +28,64 @@ _RECV_RE = re.compile(r"received\s+([\d,]+)\s+bytes")
 class RsyncWorker(QThread):
     progress_updated = pyqtSignal(int)
     output_line = pyqtSignal(str)
-    finished = pyqtSignal(object)
-    error_occurred = pyqtSignal(str)
 
-    def __init__(self, config: RsyncConfig):
+    def __init__(self, config: RsyncConfig, approved: Preview | None = None):
         super().__init__()
         self._config = config
+        self._approved = approved
+        self._cancel = Event()
         self._process: subprocess.Popen | None = None
+        self.result: RsyncResult | Preview | None = None
+        self.error = ""
 
     def run(self) -> None:
-        cmd = ["rsync"]
-        cmd.extend(self._config.build_args())
-
         try:
-            self._process = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                universal_newlines=True,
-                bufsize=1,
-            )
-        except FileNotFoundError:
-            self.error_occurred.emit(
-                "rsync not found. Install it with: sudo apt install rsync"
-            )
-            return
+            plan = prepare(self._config, self._execute, self._approved)
+            if isinstance(plan, Preview):
+                self.result = plan
+                return
+            result = RsyncResult(options=" ".join(plan))
+            start = time.monotonic()
 
-        assert self._process.stdout is not None
+            def parse(line):
+                percent = RsyncProgressParser.parse(line)
+                if percent is not None:
+                    self.progress_updated.emit(percent)
+                if sent := _SENT_RE.search(line):
+                    result.bytes_sent = int(sent[1].replace(",", ""))
+                if received := _RECV_RE.search(line):
+                    result.bytes_received = int(received[1].replace(",", ""))
 
-        start = time.monotonic()
-        bytes_sent = 0
-        bytes_received = 0
+            result.return_code = self._execute(plan, parse)
+            result.elapsed_seconds = time.monotonic() - start
+            self.result = result
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.error = str(exc)
 
-        for line in iter(self._process.stdout.readline, ""):
-            stripped = line.rstrip("\n\r")
-            self.output_line.emit(stripped)
-
-            progress = RsyncProgressParser.parse(stripped)
-            if progress is not None:
-                self.progress_updated.emit(progress)
-
-            sent_m = _SENT_RE.search(stripped)
-            if sent_m:
-                bytes_sent = int(sent_m.group(1).replace(",", ""))
-            recv_m = _RECV_RE.search(stripped)
-            if recv_m:
-                bytes_received = int(recv_m.group(1).replace(",", ""))
-
-        elapsed = time.monotonic() - start
-        self._process.stdout.close()
-        return_code = self._process.wait()
-
-        result = RsyncResult(
-            return_code=return_code,
-            bytes_sent=bytes_sent,
-            bytes_received=bytes_received,
-            elapsed_seconds=elapsed,
-        )
-
-        self.finished.emit(result)
+    def _execute(self, args, consume) -> int:
+        if self._cancel.is_set():
+            raise InterruptedError("Cancelled")
+        with subprocess.Popen(
+            ["rsync", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, encoding="utf-8", errors="surrogateescape",
+            env={**os.environ, "LC_ALL": "C"},
+        ) as process:
+            self._process = process
+            try:
+                if self._cancel.is_set():
+                    process.terminate()
+                for line in process.stdout:
+                    line = line.rstrip("\r\n")
+                    self.output_line.emit(line.encode(errors="backslashreplace").decode())
+                    consume(line)
+                return process.wait()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                self._process = None
 
     def stop(self) -> None:
-        if self._process and self._process.returncode is None:
-            self._process.kill()
+        self._cancel.set()
+        process = self._process
+        if process and process.poll() is None:
+            process.terminate()
