@@ -1,0 +1,27 @@
+name: Linux integration tests
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rsync python3-pyqt6 python3-yaml
+      - name: Check dependencies and run suite
+        run: |
+          rsync --version
+          /usr/bin/python3 -c 'from PyQt6.QtWidgets import QApplication'
+          /usr/bin/python3 -m unittest discover -s tests -v

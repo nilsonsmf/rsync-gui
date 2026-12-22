@@ -2,7 +2,25 @@
 
 Interface gráfica para o **rsync** construída com Python e PyQt6.
 
-## 0.2.0-dev — segurança operacional
+## 0.3.0-dev — cancelamento e recuperação
+
+No Linux, **Stop** interrompe a prévia ou a transferência em andamento. O
+aplicativo envia SIGINT ao grupo local do rsync, aguarda um segundo, envia
+SIGTERM e aguarda mais um segundo antes de usar SIGKILL. A janela continua
+respondendo durante a espera. Para fechar durante uma operação, confirme a
+interrupção ou selecione **Cancel** para manter a cópia em andamento.
+
+**Cancelled** indica que a operação foi interrompida. Arquivos já copiados
+ou excluídos permanecem alterados. O controle de processos abrange o grupo
+local, incluindo o cliente SSH que permaneça nesse grupo. Ele não confirma o
+encerramento de processos remotos. Uma chamada de sistema bloqueada em disco
+ou rede pode adiar o encerramento.
+
+Os códigos 23, 24 e 25 em cópias reais indicam transferência parcial. Confira
+o log e corrija a causa antes de tentar novamente. Somente cópias com saída
+zero entram no histórico.
+
+## Segurança operacional
 
 A origem deve ser um diretório local absoluto. O aplicativo copia seu **conteúdo**.
 Use um destino local absoluto ou `[usuario@]host:/diretorio` para cópias via SSH
@@ -101,6 +119,9 @@ rsync-gui/
     ├── core/
     │   ├── config.py      # Modelo RsyncConfig (dataclass)
     │   ├── progress_parser.py  # Parse de porcentagem da saída do rsync
+    │   ├── job.py              # Estados e códigos de saída
+    │   ├── preview.py          # Prévia e revalidação das exclusões
+    │   ├── process.py          # Supervisão do grupo de processos
     │   ├── rsync_worker.py     # QThread para execução assíncrona do rsync
     │   ├── storage.py          # Persistência YAML (histórico, destinos)
     │   └── theme.py            # Dark theme (Fusion + QPalette + QSS)
