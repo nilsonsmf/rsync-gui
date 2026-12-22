@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 
-DEFAULT_RSYNC_OPTIONS = ["-av", "--progress", "--no-human-readable"]
+DEFAULT_RSYNC_OPTIONS = ["-av", "--no-human-readable", "--out-format=File: %n%L"]
 FLAGS = {"--checksum", "--update", "--ignore-existing", "--one-file-system"}
 REMOTE = re.compile(r"(?:[\w.][\w.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*:(/[^\s]*)")
 
@@ -67,6 +67,8 @@ class RsyncConfig:
         args = ["-a", "--itemize-changes", "--out-format=%i|%n"] if listing else list(DEFAULT_RSYNC_OPTIONS)
         if self.dry_run:
             args.append("--dry-run")
+        elif not listing:
+            args.append("--info=progress2")
         if self.delete:
             args.append("--delete")
             if not self.dry_run:

@@ -2,7 +2,24 @@
 
 Interface gráfica para o **rsync** construída com Python e PyQt6.
 
-## 0.4.0-dev — histórico e recuperação do YAML
+## 0.5.0 — progresso global e log
+
+Durante a cópia, a janela exibe o progresso global do rsync, os bytes processados,
+a velocidade, o tempo decorrido e a estimativa de tempo restante (ETA). O total
+pode mudar enquanto o rsync descobre arquivos. Os bytes processados podem
+diferir do tráfego registrado no histórico.
+
+A barra permanece indeterminada durante a prévia e até a primeira medição.
+Somente uma cópia concluída com sucesso chega a 100%. Uma simulação não
+contabiliza progresso real. Quando a linha de resumo informa duração em vez
+de tempo restante, o painel mostra um traço no campo ETA.
+
+A interface agrupa as atualizações a cada 100 ms e mantém até 5.000 linhas
+recentes. Os valores de progresso ficam no painel, separados dos nomes de
+arquivos, avisos e erros. **Copy log** copia o texto exibido e **Clear log**
+limpa a visualização sem alterar o histórico de operações.
+
+## Histórico e recuperação do YAML
 
 O painel mostra as últimas **100 tentativas** em ordem decrescente de conclusão.
 Cada execução gera uma linha, inclusive quando há duas prévias internas. A duração
@@ -75,7 +92,7 @@ quando esses componentes não estão disponíveis.
 ## Requisitos
 
 - Python 3.10+
-- rsync instalado no sistema (`sudo apt install rsync`)
+- rsync 3.1 ou superior instalado no sistema (`sudo apt install rsync`)
 
 ## Instalação
 
@@ -120,8 +137,8 @@ instala as dependências (PyQt6, PyYAML) e inicia a aplicação.
   - Keep partial (`--partial`)
   - Bandwidth limit (`--bwlimit`)
   - Opções extras validadas
-- Barra de progresso (parse da saída `--progress` do rsync)
-- Log completo da execução em tempo real
+- Progresso global com velocidade e estimativa de tempo restante
+- Log em tempo real com as 5.000 linhas mais recentes
 - Botão para cancelar a transferência
 - Histórico das últimas 100 tentativas, incluindo simulações, falhas e cancelamentos
 - Tratamento de erros (rsync não encontrado, código de saída, etc.)
@@ -142,7 +159,7 @@ rsync-gui/
     ├── app.py             # Bootstrap da aplicação Qt
     ├── core/
     │   ├── config.py      # Modelo RsyncConfig (dataclass)
-    │   ├── progress_parser.py  # Parse de porcentagem da saída do rsync
+    │   ├── progress_parser.py  # Métricas de progresso e fila de saída
     │   ├── job.py              # Estados e códigos de saída
     │   ├── preview.py          # Prévia e revalidação das exclusões
     │   ├── process.py          # Supervisão do grupo de processos
@@ -167,7 +184,7 @@ rsync-gui/
 
 ## Opção padrão do rsync
 
-- `-av --progress --no-human-readable` (resumo em bytes, formatado no histórico)
+- `-av --info=progress2 --no-human-readable --out-format="File: %n%L"` (resumo em bytes, formatado no histórico)
 
 ## Personalização
 

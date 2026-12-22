@@ -80,7 +80,7 @@ time.sleep(5)
                 try:
                     if status.read_text().split()[2] == "Z":
                         return
-                except FileNotFoundError:
+                except (FileNotFoundError, ProcessLookupError):
                     return
                 time.sleep(0.01)
             self.fail("Descendant still running")

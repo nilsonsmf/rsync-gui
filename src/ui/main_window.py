@@ -29,7 +29,7 @@ from ..core.storage import Storage
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Rsync GUI 0.4.0-dev")
+        self.setWindowTitle("Rsync GUI 0.5.0")
         self.setMinimumSize(780, 620)
 
         self._storage = Storage()
@@ -97,8 +97,7 @@ class MainWindow(QMainWindow):
         self._stop_btn.setEnabled(True)
         self._worker = RsyncWorker(cfg, approved)
         self._worker.phase_changed.connect(self._phase_changed)
-        self._worker.progress_updated.connect(self._progress.set_progress)
-        self._worker.output_line.connect(self._progress.append_log)
+        self._progress.attach(self._worker.output)
         self._worker.finished.connect(self._on_finished)
         self._worker.start()
 
@@ -107,8 +106,13 @@ class MainWindow(QMainWindow):
             return
         if state is JobState.PREVIEWING:
             self._progress.set_status("Checking deletions...")
+            self._progress.event_log("Checking deletions...")
         else:
-            self._progress.set_status("Simulating..." if self._last_config.dry_run else "Running...")
+            label = "Simulating..." if self._last_config.dry_run else "Running..."
+            self._progress.set_status(label)
+            self._progress.event_log(label)
+            if not self._last_config.dry_run:
+                self._progress.begin_transfer()
 
     def _stop_rsync(self) -> None:
         if self._worker and not self._stopping:
@@ -164,6 +168,7 @@ class MainWindow(QMainWindow):
         worker = self._worker
         if self._close_prompt:
             self._close_prompt.reject()
+        self._progress.detach()
         worker.deleteLater()
         self._stop_btn.setEnabled(False)
         result = worker.result
@@ -194,8 +199,8 @@ class MainWindow(QMainWindow):
                    "Partial": "Partial transfer"}.get(status, status)
         if worker.exit_code:
             message += f": {exit_message(worker.exit_code)}"
-            self._progress.append_log(message)
         self._progress.set_status(message)
+        self._progress.finish(status == "Completed")
         self._record_job(worker, status)
 
     def _record_job(self, worker: RsyncWorker, status: str) -> None:
