@@ -104,7 +104,29 @@ Execute `python3 -m unittest discover -s tests -v` na raiz. A integração usa
 diretórios temporários. Testes dependentes de rsync ou PyQt6 são ignorados
 quando esses componentes não estão disponíveis.
 
-## Instalação e atualização da v0.6.0
+## Perfis e linha de comando (0.7.0)
+
+Escolha as pastas e opções e clique em **Save profile…**. Selecione um perfil para carregar os ajustes sem iniciar a sincronização. Ao editar os ajustes, a janela passa para o modo personalizado. Use **Refresh** após alterações pelo terminal. **Remove** apaga apenas os ajustes salvos.
+
+A CLI funciona sem sessão gráfica. Na raiz do repositório, use `python3 -m src` no lugar de `rsync-gui` com Python, PyYAML e rsync instalados. No exemplo abaixo, confira se o destino está montado e revise a simulação antes de executar a cópia.
+
+```bash
+rsync-gui save documents "$HOME/Documents" /mnt/backup/Documents
+rsync-gui list
+rsync-gui show documents
+rsync-gui run documents --dry-run
+rsync-gui run documents
+rsync-gui status documents --json
+rsync-gui logs documents --json
+```
+
+Use `save --replace` para substituir um perfil ou `remove documents` para removê-lo. O nome começa com uma letra ASCII ou dígito e aceita letras, números, pontos, sublinhados e hífens até 64 caracteres. O arquivo `~/.config/rsync-gui/profiles.yaml` guarda as opções avançadas na íntegra. Evite incluir segredos.
+
+A janela e a CLI permitem uma execução por vez de cada perfil. A simulação vale apenas para aquela execução. Para perfis salvos com `--mirror`, a CLI permite somente `--dry-run`. Revise e confirme as exclusões na janela.
+
+`status` indica se o perfil está em execução e mostra o último resultado registrado. `logs` traz os resumos das últimas 100 execuções, incluindo simulações. Omita o nome para consultar todos os perfis. Use `--json` com list, show, run, status ou logs. Ao concluir, a CLI retorna o código do rsync. Cancelamentos retornam 130. O agendamento ainda depende de uma ferramenta externa.
+
+## Instalação e atualização
 
 Requer Linux, Python 3.10 ou superior e rsync 3.1 ou superior. Instale as dependências pelo gerenciador da sua distribuição. No Ubuntu 24.04, escolha a modalidade desejada.
 

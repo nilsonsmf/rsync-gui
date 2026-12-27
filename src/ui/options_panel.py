@@ -152,5 +152,10 @@ class OptionsPanel(QWidget):
             extra_options=self._extra.text().strip(),
         )
 
+    def load_profile(self, config):
+        self._load(config)
+        self._delete.setChecked(config.delete)
+        self.changed.emit()
+
     def reset(self):
         self._load(RsyncConfig())

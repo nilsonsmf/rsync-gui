@@ -17,7 +17,29 @@ A Python and PyQt6 desktop app for running **rsync** on Linux. Copy the contents
 
 In **History**, search by folder, date, or status. Select a job and click **Reuse folders** to load its paths in copy mode with default options. This does not start a transfer.
 
-## Installation and upgrades in 0.6.0
+## Profiles and command line (0.7.0)
+
+Choose folders and options, then click **Save profile…**. Select a profile to load it without starting a sync. Editing its settings switches to custom settings. Use **Refresh** after changes from another process. **Remove** deletes only the saved settings.
+
+The CLI runs without a display. From the repository root, use `python3 -m src` in place of `rsync-gui` with Python, PyYAML and rsync installed. In this example, check the destination mount and review the preview before running the copy.
+
+```bash
+rsync-gui save documents "$HOME/Documents" /mnt/backup/Documents
+rsync-gui list
+rsync-gui show documents
+rsync-gui run documents --dry-run
+rsync-gui run documents
+rsync-gui status documents --json
+rsync-gui logs documents --json
+```
+
+Use `save --replace` to overwrite settings or `remove documents` to forget the profile. Names start with an ASCII letter or digit and allow letters, digits, dots, underscores and hyphens up to 64 characters. Profiles include exact advanced options in `~/.config/rsync-gui/profiles.yaml`. Keep secrets out of these options.
+
+Only one job per profile can run at a time across both interfaces. A dry run applies to one invocation. For profiles saved with `--mirror`, the CLI allows only `--dry-run`. Review and confirm deletions in the GUI.
+
+`status` shows running state and latest recorded outcome. `logs` shows job summaries from the last 100 jobs, including previews. Omit the name for all profiles. Use `--json` with list, show, run, status or logs. A completed run returns the rsync exit code. Cancellation returns 130. Scheduling is external.
+
+## Installation and upgrades
 
 Requires Linux, Python 3.10+ and rsync 3.1+. Install prerequisites with your distribution's package manager. The commands below target Ubuntu 24.04. Choose one installation scope.
 

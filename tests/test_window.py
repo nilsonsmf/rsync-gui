@@ -39,7 +39,7 @@ class WindowTests(unittest.TestCase):
                 consume("*deleting  |obsolete")
             return 0
 
-        with patch("src.core.rsync_worker.RsyncWorker._execute", execute), \
+        with patch("src.core.engine.SyncEngine._execute", execute), \
                 patch.object(self.window, "_confirm", return_value=approve):
             self.window._run_rsync()
             self.wait_until(lambda: self.window._worker is None)
@@ -79,7 +79,7 @@ class WindowTests(unittest.TestCase):
             return worker._runner.run([sys.executable, "-c", "import time; time.sleep(4)"], consume)
 
         self.window._options._delete.setChecked(False)
-        with patch("src.core.rsync_worker.RsyncWorker._execute", execute):
+        with patch("src.core.engine.SyncEngine._execute", execute):
             self.window.show()
             self.window._run_rsync()
             self.wait_until(lambda: self.window._progress._status.text() == "Syncing…")
@@ -104,7 +104,7 @@ class WindowTests(unittest.TestCase):
                 worker.stop()
             return 0
 
-        with patch("src.core.rsync_worker.RsyncWorker._execute", execute), \
+        with patch("src.core.engine.SyncEngine._execute", execute), \
                 patch.object(self.window, "_confirm", return_value=True):
             self.window._run_rsync()
             self.wait_until(lambda: self.window._worker is None)
@@ -114,7 +114,7 @@ class WindowTests(unittest.TestCase):
 
     def test_failure_then_retry(self):
         self.window._options._delete.setChecked(False)
-        with patch("src.core.rsync_worker.RsyncWorker._execute",
+        with patch("src.core.engine.SyncEngine._execute",
                    side_effect=[PermissionError("denied"), 23, 0]):
             for expected in ("Failed", "Partial transfer", "Completed"):
                 self.window._run_rsync()
@@ -128,7 +128,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.window._history._table.item(1, 5).text(), "Partial (23)")
 
     def test_preview_failure(self):
-        with patch("src.core.rsync_worker.RsyncWorker._execute", return_value=23):
+        with patch("src.core.engine.SyncEngine._execute", return_value=23):
             self.window._run_rsync()
             self.wait_until(lambda: self.window._worker is None)
         job, = self.window._storage.get_job_history()
@@ -141,7 +141,7 @@ class WindowTests(unittest.TestCase):
             return 0
 
         self.window._options._extra.setText("--exclude=private-pattern")
-        with patch("src.core.rsync_worker.RsyncWorker._execute", execute):
+        with patch("src.core.engine.SyncEngine._execute", execute):
             self.window._simulate.click()
             self.wait_until(lambda: self.window._worker is None)
         job, = self.window._storage.get_job_history()
@@ -154,7 +154,7 @@ class WindowTests(unittest.TestCase):
 
     def test_disk_full_does_not_change_result(self):
         self.window._options._delete.setChecked(False)
-        with patch("src.core.rsync_worker.RsyncWorker._execute", return_value=0), \
+        with patch("src.core.engine.SyncEngine._execute", return_value=0), \
                 patch.object(self.window._storage, "add_job", side_effect=OSError("disk full")):
             self.window._run_rsync()
             self.wait_until(lambda: self.window._worker is None)
@@ -194,7 +194,7 @@ class WindowTests(unittest.TestCase):
             return 0
 
         self.window._options._delete.setChecked(False)
-        with patch("src.core.rsync_worker.RsyncWorker._execute", execute):
+        with patch("src.core.engine.SyncEngine._execute", execute):
             self.window._run_rsync()
             self.wait_until(lambda: self.window._worker is None)
         panel = self.window._progress
@@ -268,3 +268,37 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(window._run_btn.text().strip(), "Sync now")
         self.assertEqual(window._options._dialog.windowTitle(), "Advanced options")
         self.assertEqual(window._history._table.horizontalHeaderItem(5).text(), "Status")
+
+    def test_profile_roundtrip(self):
+        w = self.window
+        w._options._compress.setChecked(True)
+        bar = w._profiles
+        with patch("src.ui.profile_bar.QInputDialog.getText", return_value=("docs", True)):
+            bar.save()
+        self.assertEqual(bar.name, "docs")
+        w._options.set_copy_mode()
+        self.assertEqual(bar.name, "")
+        with patch("src.ui.main_window.RsyncWorker.start") as start:
+            bar.load(bar._combo.findData("docs"))
+            start.assert_not_called()
+        self.assertTrue(w._snapshot().delete)
+        self.assertTrue(w._snapshot().compress)
+        self.run_job(False)
+        job, = w._storage.get_job_history()
+        self.assertEqual(job.profile, "docs")
+        self.assertFalse(bar.store.running("docs"))
+
+    def test_profile_busy_or_modified(self):
+        w = self.window
+        bar = w._profiles
+        bar.store.save("docs", w._snapshot())
+        bar.refresh()
+        bar.load(1)
+        with patch("src.ui.main_window.RsyncWorker.start") as start:
+            with bar.store.acquire("docs"):
+                w._run_rsync()
+                self.assertIn("already running", w._progress._log.toPlainText())
+            bar.store.remove("docs")
+            w._run_rsync()
+            start.assert_not_called()
+        self.assertFalse(bar.store.running("docs"))

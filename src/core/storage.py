@@ -27,6 +27,7 @@ class JobRecord:
     bytes_received: int | None = None
     elapsed_seconds: int = 0
     exit_code: int | None = None
+    profile: str = ""
 
     @classmethod
     def from_dict(cls, item):
@@ -40,7 +41,7 @@ class JobRecord:
         if not all(isinstance(v, str) and v for v in
                    (job.timestamp, job.source, job.destination, job.status)):
             return None
-        if not isinstance(job.options, str):
+        if not isinstance(job.options, str) or not isinstance(job.profile, str):
             return None
         if type(job.elapsed_seconds) is not int or not 0 <= job.elapsed_seconds < 2**63:
             return None
@@ -53,9 +54,51 @@ class JobRecord:
         return job
 
 
-class Storage:
-    def __init__(self, path=CONFIG_PATH):
+class AtomicFile:
+    def __init__(self, path):
         self._path = Path(path)
+
+    @contextmanager
+    def _locked(self):
+        self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock = self._path.with_name(self._path.name + ".lock")
+        with lock.open("a") as stream:
+            deadline = time.monotonic() + 0.5
+            while True:
+                try:
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise OSError("History busy in another instance") from None
+                    time.sleep(0.01)
+            yield
+
+    def _write(self, contents: bytes, *, backup=False):
+        prefix = self._path.name + (".corrupt-" if backup else ".tmp-")
+        stream = tempfile.NamedTemporaryFile(dir=self._path.parent, prefix=prefix, delete=False)
+        temp = Path(stream.name)
+        try:
+            with stream:
+                stream.write(contents)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if not backup:
+                os.replace(temp, self._path)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+        directory = os.open(self._path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        return temp if backup else self._path
+
+
+class Storage(AtomicFile):
+    def __init__(self, path=CONFIG_PATH):
+        super().__init__(path)
         self.warning = ""
 
     def _read(self):
@@ -111,48 +154,15 @@ class Storage:
             self.warning = "Invalid configuration data ignored. Original will be backed up before saving."
         return jobs, destinations
 
+    @property
+    def directory(self):
+        return self._path.parent
+
     def get_recent_destinations(self) -> list[str]:
         return self._load()[1]
 
     def get_job_history(self) -> list[JobRecord]:
         return self._load()[0]
-
-    @contextmanager
-    def _locked(self):
-        self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        lock = self._path.with_name(self._path.name + ".lock")
-        with lock.open("a") as stream:
-            deadline = time.monotonic() + 0.5
-            while True:
-                try:
-                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        raise OSError("History busy in another instance") from None
-                    time.sleep(0.01)
-            yield
-
-    def _write(self, contents: bytes, *, backup=False):
-        prefix = self._path.name + (".corrupt-" if backup else ".tmp-")
-        stream = tempfile.NamedTemporaryFile(dir=self._path.parent, prefix=prefix, delete=False)
-        temp = Path(stream.name)
-        try:
-            with stream:
-                stream.write(contents)
-                stream.flush()
-                os.fsync(stream.fileno())
-            if not backup:
-                os.replace(temp, self._path)
-        except BaseException:
-            temp.unlink(missing_ok=True)
-            raise
-        directory = os.open(self._path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-        return temp if backup else self._path
 
     def add_job(self, record: JobRecord) -> None:
         self.warning = ""
