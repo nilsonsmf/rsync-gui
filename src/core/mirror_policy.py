@@ -54,13 +54,15 @@ def binding(cfg, directories):
 def file_count(cfg, directories, run):
     # Stream one marker per regular file. Never parse names or accept a partial count.
     marker = r"f\n"
+    expression = ["-name", ".rsync-gui-versions", "-prune", "-o", "-name", ".rsync-gui-id",
+                  "-prune", "-o", "-type", "f", "-printf", marker]
     if REMOTE.fullmatch(cfg.destination):
         host, check = _directory(cfg)
         script = (check + f'test "$identity" = {directories[1]} && '
-                  + "exec find . -type f -printf " + shlex.quote(marker))
+                  + "exec find . " + shlex.join(expression))
         command = [*SSH, "--", host, "sh -c " + shlex.quote(script)]
     else:
-        command = ["find", cfg.destination, "-type", "f", "-printf", marker]
+        command = ["find", cfg.destination, *expression]
     count = 0
 
     def collect(line):

@@ -183,6 +183,19 @@ DisableForwarding yes
         self.fail("Temporary loopback sshd did not start")
 
     @unittest.skipUnless(Path("/usr/sbin/sshd").exists(), "sshd unavailable")
+    def test_ssh_archive_restore(self):
+        from src.core.protection import enroll, operation, restore, verify
+        self.start_server()
+        cfg = enroll(self.cfg, 15)
+        verify(cfg)
+        data = Path(operation(cfg, "begin"))
+        (data / "old version").write_bytes(b"archive\x00data")
+        key, = operation(cfg, "list")
+        self.assertEqual(operation(cfg, "files", key=key), ["old version"])
+        restore(cfg, key, "old version", self.root / "restored")
+        self.assertEqual((self.root / "restored").read_bytes(), b"archive\x00data")
+
+    @unittest.skipUnless(Path("/usr/sbin/sshd").exists(), "sshd unavailable")
     def test_loopback_ssh(self):
         self.start_server()
         result = subprocess.check_output(["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
@@ -192,7 +205,10 @@ DisableForwarding yes
     @unittest.skipUnless(Path("/usr/sbin/sshd").exists() and shutil.which("rsync"), "sshd/rsync unavailable")
     def test_authorized_ssh_timer(self):
         from src.core.mirror_policy import MirrorPolicy
+        from src.core.protection import enroll, operation, restore
         self.start_server()
+        self.cfg = enroll(self.cfg, 30)
+        (self.dst / "old").write_text("old bytes")
         for percent, expected in ((10, JobState.BLOCKED), (100, JobState.COMPLETED)):
             policy = MirrorPolicy.capture(self.cfg, ProcessRunner().run, 1, percent)
             engine = SyncEngine(self.cfg)
@@ -200,6 +216,9 @@ DisableForwarding yes
             self.assertEqual(engine.state, expected, engine.error)
             self.assertEqual((self.dst / "old").exists(), expected == JobState.BLOCKED)
         self.assertTrue((self.dst / "new").exists())
+        key, = operation(self.cfg, "list")
+        restore(self.cfg, key, "old", self.root / "recovered")
+        self.assertEqual((self.root / "recovered").read_text(), "old bytes")
 
     @unittest.skipUnless(Path("/usr/sbin/sshd").exists() and shutil.which("rsync"), "sshd/rsync unavailable")
     def test_real_ssh_mirror(self):

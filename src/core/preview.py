@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 
 from .config import REMOTE, RsyncConfig
 from .remote import guarded_args, probe
+from .protection import space_check
 from .job import exit_message
 
 
@@ -42,6 +43,7 @@ def preview(config: RsyncConfig, execute, run=None) -> Preview:
     cfg = config.validated()
     before = identities(cfg, run)
     args = checked_args(replace(cfg, dry_run=True), before, listing=True)
+    args[:0] = ["--stats", "--no-human-readable"]
     removed = []
 
     def collect(line):
@@ -53,7 +55,7 @@ def preview(config: RsyncConfig, execute, run=None) -> Preview:
             if len(removed) > 1000:
                 raise ValueError("More than 1000 deletions. Review the directories.")
 
-    code = execute(args, collect)
+    code = estimate(cfg, args, execute, run, collect)
     if code:
         raise PreviewFailed(code)
     if before != identities(cfg, run):
@@ -72,4 +74,26 @@ def prepare(config: RsyncConfig, execute, approved: Preview | None, run=None):
         return checked_args(cfg, current.directories, approved=len(current.deletions))
     if cfg.delete and REMOTE.fullmatch(cfg.destination):
         return checked_args(cfg, identities(cfg, run))
+    if not cfg.dry_run:
+        args = ["--stats", *replace(cfg, dry_run=True).build_args()]
+        code = estimate(cfg, args, execute, run)
+        if code:
+            raise PreviewFailed(code)
     return cfg.build_args()
+
+
+def estimate(cfg, args, execute, run, collect=None):
+    required = None
+
+    def parse(line):
+        nonlocal required
+        match = re.fullmatch(r"Total transferred file size: ([0-9,]+) bytes", line)
+        if match:
+            required = int(match[1].replace(",", ""))
+        if collect:
+            collect(line)
+
+    code = execute(args, parse)
+    if not code and required is not None:
+        space_check(cfg, required, run)
+    return code

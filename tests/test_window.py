@@ -75,6 +75,8 @@ class WindowTests(unittest.TestCase):
         from PyQt6.QtWidgets import QMessageBox
 
         def execute(worker, args, consume):
+            if "--stats" in args and "--delete" not in args:
+                return 0
             worker._runner._grace = 0.05
             return worker._runner.run([sys.executable, "-c", "import time; time.sleep(4)"], consume)
 
@@ -115,7 +117,7 @@ class WindowTests(unittest.TestCase):
     def test_failure_then_retry(self):
         self.window._options._delete.setChecked(False)
         with patch("src.core.engine.SyncEngine._execute",
-                   side_effect=[PermissionError("denied"), 23, 0]):
+                   side_effect=[PermissionError("denied"), 0, 23, 0, 0]):
             for expected in ("Failed", "Partial transfer", "Completed"):
                 self.window._run_rsync()
                 self.wait_until(lambda: self.window._worker is None)
@@ -327,6 +329,25 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(w._run_btn.text().strip(), "Review mirror")
         self.assertEqual(w._snapshot().validated().destination,
                          "user@192.0.2.4:/home/user/snapshots/backup")
+
+    def test_overview_and_protection(self):
+        from PyQt6.QtWidgets import QMessageBox
+        w = self.window
+        self.assertIs(w._pages.currentWidget(), w._overview)
+        w._profiles.store.save("docs", w._snapshot())
+        w._profiles.refresh("docs")
+        w._profiles.load(w._profiles._combo.currentIndex())
+        w._versions.refresh()
+        panel = w._versions
+        panel.days.setCurrentIndex(panel.days.findData(30))
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes):
+            panel.save.click()
+            self.wait_until(lambda: not panel.busy)
+        self.assertEqual(w._snapshot().retention, 30, panel.info.text())
+        self.assertTrue(w._snapshot().marker)
+        w._overview.refresh()
+        self.wait_until(lambda: not w._overview.busy)
+        self.assertEqual(w._overview.table.item(0, 0).text(), "docs")
 
     def test_english_interface(self):
         window = self.window

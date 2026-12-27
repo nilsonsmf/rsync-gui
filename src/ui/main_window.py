@@ -16,6 +16,10 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__
 from .icons import icon
+from .versions import Versions
+from .overview import Overview
+from .background import background
+from ..core.notifications import notify
 from .schedule_panel import SchedulePanel
 from .profile_bar import ProfileBar
 from ..core.profiles import ProfileStore
@@ -70,12 +74,15 @@ class MainWindow(QMainWindow):
         top.addStretch()
         self._pages = QStackedWidget()
         self._nav = QButtonGroup(self)
-        for index, (name, symbol) in enumerate((("Sync", "sync"), ("History", "history"), ("Schedules", "calendar"))):
+        for index, (name, symbol) in enumerate((("Sync", "sync"), ("History", "history"), ("Schedules", "calendar"), ("Overview", "grid"), ("Versions", "folder"))):
             button = QPushButton(icon(symbol), " " + name)
             button.setObjectName("nav")
             button.setCheckable(True)
             self._nav.addButton(button, index)
-            top.addWidget(button)
+            if index == 3:
+                top.insertWidget(3, button)
+            else:
+                top.addWidget(button)
         self._nav.button(0).setChecked(True)
         self._nav.idClicked.connect(self._pages.setCurrentIndex)
         layout.addLayout(top)
@@ -151,13 +158,30 @@ class MainWindow(QMainWindow):
         self._pages.addWidget(self._history)
         self._schedules = SchedulePanel(self._profiles.store, self._storage)
         self._pages.addWidget(self._schedules)
+        self._overview = Overview(self._schedules.backend)
+        self._overview.navigate.connect(lambda i: self._nav.button(i).click())
+        self._pages.addWidget(self._overview)
+        self._versions = Versions(self._profiles.store)
+        self._versions.changed.connect(self._reload_protection)
+        self._pages.addWidget(self._versions)
+        self._nav.button(3).click()
         self._nav.button(1).clicked.connect(self._history.refresh)
         self._source.setFocus()
         self._history.reuse.connect(self._reuse_paths)
         self._update_actions()
 
+    def _reload_protection(self, name):
+        if self._profiles.name == name:
+            self._profiles.load(self._profiles._combo.currentIndex())
+
     def _snapshot(self):
-        return replace(self._options.to_config(), source=self._source.path, destination=self._dest.path)
+        cfg = replace(self._options.to_config(), source=self._source.path, destination=self._dest.path)
+        saved = self._profiles._saved
+        if (saved and saved.source == cfg.source
+                and saved.destination == cfg.destination):
+            return replace(cfg, marker=saved.marker, source_identity=saved.source_identity,
+                           retention=saved.retention)
+        return cfg
 
     def _load_profile(self, config):
         if self._worker:
@@ -221,6 +245,8 @@ class MainWindow(QMainWindow):
         self._advanced.setEnabled(not busy)
         self._nav.button(1).setEnabled(not busy)
         self._nav.button(2).setEnabled(not busy)
+        self._nav.button(3).setEnabled(not busy)
+        self._nav.button(4).setEnabled(not busy)
         if busy:
             self._tip.setText("Dry run in progress. No files will change." if self._last_config.dry_run else
                               "Stopping will not undo changes already made.")
@@ -268,8 +294,9 @@ class MainWindow(QMainWindow):
         if self._stopping:
             return
         if state is JobState.PREVIEWING:
-            self._progress.set_status("Checking deletions…")
-            self._progress.event_log("Checking deletions…")
+            label = "Checking deletions and space…" if self._last_config.delete else "Checking transfer size…"
+            self._progress.set_status(label)
+            self._progress.event_log(label)
         else:
             label = "Previewing changes…" if self._last_config.dry_run else "Syncing…"
             self._progress.set_status(label)
@@ -391,3 +418,4 @@ class MainWindow(QMainWindow):
         if self._storage.warning:
             self._progress.append_log(self._storage.warning)
         self._history.add_job(record, saved=saved)
+        background(lambda: notify(record), lambda *_: None)

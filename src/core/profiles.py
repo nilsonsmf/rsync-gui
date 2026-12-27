@@ -35,6 +35,8 @@ class ProfileStore(AtomicFile):
         schema = {f.name: type(f.default) for f in fields(RsyncConfig) if f.name != "dry_run"}
         for name, values in data["profiles"].items():
             validate_name(name)
+            if isinstance(values, dict) and not ({"marker", "source_identity", "retention"} & values.keys()):
+                values = dict(values, marker="", source_identity="", retention=0)
             if (not isinstance(values, dict) or set(values) != set(schema)
                     or any(type(values[k]) is not kind for k, kind in schema.items())):
                 raise ValueError(f"Invalid settings for profile {name}.")
@@ -53,6 +55,9 @@ class ProfileStore(AtomicFile):
         for name, cfg in profiles.items():
             settings = asdict(cfg)
             del settings["dry_run"]
+            if not cfg.marker:
+                for key in ("marker", "source_identity", "retention"):
+                    del settings[key]
             entries[name] = settings
         payload = yaml.safe_dump({"version": 1, "profiles": entries}, allow_unicode=True)
         self._write(payload.encode())
@@ -64,8 +69,25 @@ class ProfileStore(AtomicFile):
             profiles = self.all()
             if name in profiles and not overwrite:
                 raise FileExistsError(f"Profile {name} already exists.")
+            previous = profiles.get(name)
+            if previous and previous.marker and not config.marker:
+                raise ValueError("Protected profile. Load it before editing or save a new profile.")
             profiles[name] = config
             self._save(profiles)
+
+    def protect(self, name, original, days):
+        from .protection import enroll
+        with self.acquire(name):
+            if self.get(name) != original:
+                raise ValueError("Profile changed. Refresh and try again.")
+            cfg = enroll(original, days)
+            with self._locked():
+                profiles = self.all()
+                if profiles.get(name) != original:
+                    raise ValueError("Profile changed while checking the destination.")
+                profiles[name] = cfg
+                self._save(profiles)
+            return cfg
 
     def remove(self, name):
         validate_name(name)

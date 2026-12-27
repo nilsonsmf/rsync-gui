@@ -53,6 +53,14 @@ class ScheduleTests(unittest.TestCase):
                     "NextElapseUSecRealtime=Mon 2026-12-28 03:20:00 UTC\n")
         return ""
 
+    def test_run_now(self):
+        self.backend.change("set", "docs", "daily", "02:00")
+        self.backend.run_now("docs", fingerprint(self.cfg))
+        self.assertIn(("start", "--no-block", self.service.name), self.calls)
+        with self.assertRaises(ValueError):
+            self.backend.run_now("docs", "stale")
+        self.assertTrue(self.active)
+
     def test_lifecycle(self):
         self.assertEqual(self.backend.rows()[0]["state"], "Not scheduled")
         self.backend.change("set", "docs", "weekdays", "03:20")

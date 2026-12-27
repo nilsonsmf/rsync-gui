@@ -4,6 +4,24 @@
 
 Interface gráfica para o **rsync** construída com Python e PyQt6.
 
+## Painel e monitoramento
+
+![Painel com perfis e resultados de exemplo](docs/overview.png)
+
+A tela inicial **Overview** atualiza a cada cinco segundos enquanto estiver visível. A contagem de perfis em uso inclui simulações. Os resultados consideram as últimas 100 execuções reais, inclusive sem perfil. Use **New sync** para abrir o editor. **Schedules → Run now** inicia o serviço salvo uma vez após confirmação, mesmo com o agendamento pausado. Ajustes ainda não salvos no formulário não se aplicam. As notificações usam `notify-send` (pacote opcional `libnotify-bin` no Ubuntu) quando o barramento da sessão estiver disponível.
+
+## Proteção e versões (0.9.3–0.9.5)
+
+![Consulta de arquivos anteriores com retenção de 30 dias](docs/versions.png)
+
+1. Salve um perfil e confira se os dois volumes estão montados. Em **Versions**, selecione o perfil e clique em **Check destination** para testar acesso e espaço livre. Use o caminho físico de um destino existente e gravável.
+2. Selecione **Marker only** ou retenção de 7, 15, 30 ou 90 dias. **Apply protection** cria ou verifica `.rsync-gui-id` no destino e registra o dispositivo e o inode da origem local. A falta do marcador ou a troca da origem bloqueia o perfil protegido. Revise e salve os agendamentos existentes novamente, pois a configuração do perfil mudou.
+3. **Load versions** lista por data os arquivos de versões não vazias. Selecione a data, filtre os arquivos regulares e use **Restore a copy** para recuperar o conteúdo em um novo arquivo local fora das pastas sincronizadas. Arquivos existentes são preservados. É possível restaurar mesmo com a origem indisponível.
+
+**Armazenamento.** O versionamento é opcional. As transferências reais usam `--backup-dir` dentro de `.rsync-gui-versions` no destino para preservar arquivos substituídos ou apagados. Arquivos recém-criados ainda não têm versão anterior. Os nomes do marcador e do arquivo de versões são reservados e ficam fora das transferências e da contagem de exclusões. As versões gerenciadas que venceram são removidas após sincronizações versionadas bem-sucedidas. **Marker only** suspende a criação e a limpeza das versões. Perfis com o mesmo destino compartilham o histórico de arquivos. Use a mesma retenção para eles. Mantenha um backup independente em caso de falha do disco.
+
+**Requisitos e limites.** A proteção, consulta e restauração via SSH precisam de Python 3 no servidor Linux. O aplicativo executa um auxiliar isolado via SSH sem instalar um agente. A estimativa usa as estatísticas do rsync quando disponíveis e o GNU stat via SSH. Pode superestimar o espaço temporário necessário e não reserva espaço. O bloqueio por usuário coordena tarefas neste computador com o mesmo caminho local resolvido ou endereço SSH. Outros computadores e aliases SSH diferentes ficam fora do bloqueio. A proteção não detecta um volume incorreto no primeiro cadastro. Versões antigas do aplicativo não reconhecem perfis protegidos ou pastas reservadas. Evite voltar a uma versão anterior com agendamentos ativos.
+
 ## Primeiros passos
 
 A interface usa inglês por padrão. Os nomes em negrito correspondem aos controles na tela.
