@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
 )
 
+from .. import __version__
 from .icons import icon
 from .directory_selector import DirectorySelector
 from .destination_selector import DestinationSelector
@@ -30,7 +31,7 @@ from ..core.storage import Storage
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Rsync GUI 0.5.1")
+        self.setWindowTitle(f"Rsync GUI {__version__}")
         self.resize(920, 710)
         self.setWindowIcon(icon("sync", "#67e3c3"))
 

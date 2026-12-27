@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rsync-gui"
+description = "Linux desktop interface for rsync"
+readme = "README.md"
+requires-python = ">=3.10"
+dynamic = ["version"]
+dependencies = ["PyQt6>=6.2,<7", "PyYAML>=6,<7"]
+
+[project.scripts]
+rsync-gui = "rsync_gui.__main__:main"
+
+[project.urls]
+Repository = "https://github.com/nilsonsmf/rsync-gui"
+
+[tool.setuptools]
+packages = ["rsync_gui", "rsync_gui.core", "rsync_gui.ui"]
+package-dir = {rsync_gui = "src"}
+
+[tool.setuptools.dynamic]
+version = {attr = "rsync_gui.__version__"}

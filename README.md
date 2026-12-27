@@ -17,37 +17,43 @@ A Python and PyQt6 desktop app for running **rsync** on Linux. Copy the contents
 
 In **History**, search by folder, date, or status. Select a job and click **Reuse folders** to load its paths in copy mode with default options. This does not start a transfer.
 
-## Requirements
+## Installation and upgrades in 0.6.0
 
-- Linux, Python 3.10 or later, and rsync 3.1 or later
-- Python virtual environment support and pip
-- PyQt6 and PyYAML, installed by the scripts below
+Requires Linux, Python 3.10+ and rsync 3.1+. Install prerequisites with your distribution's package manager. The commands below target Ubuntu 24.04. Choose one installation scope.
 
-## Installation
+**Current user** (default without sudo). Each release has a private environment with pinned dependencies from `requirements.txt`. Add `~/.local/bin` to your PATH or launch from the applications menu.
 
 ```bash
-git clone https://github.com/nilsonsmf/rsync-gui.git rsync-gui
+sudo apt install python3 python3-venv rsync libegl1 libxkbcommon0 libxcb-cursor0
+git clone https://github.com/nilsonsmf/rsync-gui.git
 cd rsync-gui
-chmod +x install.sh
-sudo ./install.sh
+bash install.sh --user
 ```
 
-The installer installs system dependencies, copies the application to `/opt/rsync-gui/`, creates a virtual environment, and adds a launcher in `/usr/local/bin/rsync-gui`, a desktop entry, and an SVG icon.
-
-**When updating**, be aware that the installer removes the previous installation before creating the new virtual environment.
-
-Launch from the applications menu or run `rsync-gui`.
-
-### Run from source
-
-From the repository root, with rsync already installed, run the following commands.
+**System-wide** (also for existing installations under `/opt`). Run from the repository root. The installer uses distribution packages and never runs pip as root. The previous command `sudo bash install.sh` still works.
 
 ```bash
-chmod +x run.sh
-./run.sh
+sudo apt install python3 python3-pyqt6 python3-yaml rsync
+sudo bash install.sh --system
 ```
 
-The script creates `.venv` if needed, installs the Python dependencies, and starts the app.
+### Update and rollback
+
+From the repository root, run `git pull --ff-only origin main`, then repeat the install command for the same scope. Each installation creates a new directory in `~/.local/share/rsync-gui/releases` or `/opt/rsync-gui/releases`. The installer checks rsync and constructs the window offscreen with temporary settings before atomically switching the launcher. Restart the application to use the new release.
+
+| Operation | Current user | System-wide |
+| --- | --- | --- |
+| Show version | `~/.local/bin/rsync-gui --version` | `/usr/local/bin/rsync-gui --version` |
+| Check without transferring files | `~/.local/bin/rsync-gui --check` | `/usr/local/bin/rsync-gui --check` |
+| Restore previous release | `bash install.sh --user --rollback` | `sudo bash install.sh --system --rollback` |
+
+Rollback requires a retained previous installation. Legacy installations under `/opt` receive an import check. Rollback leaves settings and history in place. Old releases consume disk space until manually removed. If both scopes exist, use `type -a rsync-gui` to identify the launcher on your PATH.
+
+### Run from source or build a wheel
+
+Run `bash run.sh` from the repository root to create `.venv` and install dependencies. The launcher refreshes them when `requirements.txt` changes. Use `bash run.sh --check` for an offscreen check.
+
+With pip available, run `python3 -m pip wheel --no-deps -w dist .`. The wheel provides the `rsync-gui` command. Desktop integration and rollback are provided by the installer.
 
 ## Safety and mirroring
 
@@ -108,10 +114,20 @@ The default copy options are `-av --info=progress2 --no-human-readable --out-for
 
 ## Uninstall
 
-The following command removes the system installation and keeps your user configuration.
+Choose only the scope you installed. These commands remove all releases in that scope and preserve settings in `~/.config/rsync-gui`.
+
+Current user
 
 ```bash
-sudo rm -rf /opt/rsync-gui /usr/local/bin/rsync-gui /usr/local/share/applications/rsync-gui.desktop /usr/local/share/icons/hicolor/scalable/apps/rsync-gui.svg
+rm -f ~/.local/bin/rsync-gui ~/.local/share/applications/rsync-gui.desktop ~/.local/share/icons/hicolor/scalable/apps/rsync-gui.svg
+rm -rf ~/.local/share/rsync-gui
+```
+
+System-wide
+
+```bash
+sudo rm -f /usr/local/bin/rsync-gui /usr/local/share/applications/rsync-gui.desktop /usr/local/share/icons/hicolor/scalable/apps/rsync-gui.svg
+sudo rm -rf /opt/rsync-gui
 ```
 
 ---
