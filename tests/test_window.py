@@ -225,6 +225,29 @@ class WindowTests(unittest.TestCase):
             w._dest._browse_btn.click()
         self.assertEqual(w._dest.path, "/mnt/data")
 
+    def test_schedule_panel(self):
+        from PyQt6.QtCore import QThreadPool
+        from PyQt6.QtWidgets import QMessageBox
+        panel = self.window._schedules
+        row = dict(profile="docs", state="Paused", calendar="Sun 17:00", next_run="",
+                   last_status="Partial", last_finished="2026-12-27T11:00:00", running=False)
+        with patch.object(panel.backend, "rows", return_value=[row]):
+            panel.refresh()
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(3000))
+            self.app.processEvents()
+        panel.table.selectRow(0)
+        self.assertEqual(panel.days.currentData(), "Sun")
+        self.assertEqual(panel.time.time().toString("HH:mm"), "17:00")
+        self.assertEqual(panel.pause.text(), "Resume")
+        self.assertTrue(panel.remove.isEnabled())
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Cancel), \
+                patch.object(panel, "_start") as start:
+            panel.remove.click()
+            start.assert_not_called()
+        panel._display(None, "No user session")
+        self.assertFalse(panel.save.isEnabled())
+        self.assertEqual(panel.info.text(), "No user session")
+
     def test_history_origin_and_issue_filters(self):
         from src.core.storage import JobRecord
         store = self.window._storage

@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__
 from .icons import icon
+from .schedule_panel import SchedulePanel
 from .profile_bar import ProfileBar
 from ..core.profiles import ProfileStore
 from .directory_selector import DirectorySelector
@@ -69,7 +70,7 @@ class MainWindow(QMainWindow):
         top.addStretch()
         self._pages = QStackedWidget()
         self._nav = QButtonGroup(self)
-        for index, (name, symbol) in enumerate((("Sync", "sync"), ("History", "history"))):
+        for index, (name, symbol) in enumerate((("Sync", "sync"), ("History", "history"), ("Schedules", "calendar"))):
             button = QPushButton(icon(symbol), " " + name)
             button.setObjectName("nav")
             button.setCheckable(True)
@@ -148,6 +149,8 @@ class MainWindow(QMainWindow):
         body.addWidget(self._progress, 1)
         self._history = HistoryPanel(self._storage)
         self._pages.addWidget(self._history)
+        self._schedules = SchedulePanel(self._profiles.store, self._storage)
+        self._pages.addWidget(self._schedules)
         self._nav.button(1).clicked.connect(self._history.refresh)
         self._source.setFocus()
         self._history.reuse.connect(self._reuse_paths)
@@ -214,6 +217,7 @@ class MainWindow(QMainWindow):
         self._profiles.sync_selection()
         self._advanced.setEnabled(not busy)
         self._nav.button(1).setEnabled(not busy)
+        self._nav.button(2).setEnabled(not busy)
         if busy:
             self._tip.setText("Dry run in progress. No files will change." if self._last_config.dry_run else
                               "Stopping will not undo changes already made.")

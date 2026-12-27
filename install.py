@@ -79,7 +79,7 @@ class Installer:
                 "#!/usr/bin/python3 -I\n"
                 "import sys\nfrom pathlib import Path\n"
                 "sys.path.insert(0, str(Path(__file__).resolve().parent))\n"
-                "from rsync_gui.__main__ import main\nmain()\n"
+                "from rsync_gui.__main__ import main\nraise SystemExit(main())\n"
             )
             launcher.chmod(0o755)
         else:
@@ -100,6 +100,7 @@ class Installer:
             launcher.write_text(
                 "#!/bin/sh\n"
                 'dir=$(dirname "$(readlink -f "$0")") || exit 1\n'
+                'export RSYNC_GUI_LAUNCHER="$0"\n'
                 'exec "$dir/venv/bin/python" -I -m rsync_gui "$@"\n'
             )
             launcher.chmod(0o755)

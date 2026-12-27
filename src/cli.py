@@ -26,6 +26,15 @@ class Console:
 
 def add_commands(parser):
     commands = parser.add_subparsers(dest="command")
+    schedule = commands.add_parser("schedule", help="Manage systemd user timers")
+    actions = schedule.add_subparsers(dest="action", required=True)
+    actions.add_parser("list").add_argument("--json", action="store_true")
+    for action in ("set", "pause", "resume", "remove"):
+        cmd = actions.add_parser(action)
+        cmd.add_argument("name")
+        if action == "set":
+            cmd.add_argument("--at", required=True, metavar="HH:MM")
+            cmd.add_argument("--days", default="daily", help="daily, weekdays or Mon through Sun")
     for name, help_text in (
         ("save", "Create or replace a profile"),
         ("list", "List saved profiles"),
@@ -48,6 +57,8 @@ def add_commands(parser):
             cmd.add_argument("--bwlimit", default="", metavar="KIB_PER_SECOND")
             cmd.add_argument("--extra", default="", help="Allowed rsync arguments, e.g. --extra=--checksum")
         if name == "run":
+            import argparse
+            cmd.add_argument("--expected-profile", help=argparse.SUPPRESS)
             cmd.add_argument("--scheduled", action="store_true",
                              help="Label this invocation as started by an external scheduler")
             cmd.add_argument("--dry-run", action="store_true")
@@ -77,6 +88,10 @@ def run_profile(store, history, args):
 
     with store.acquire(args.name):
         config = replace(store.get(args.name), dry_run=args.dry_run)
+        if args.expected_profile:
+            from .core.schedules import fingerprint
+            if fingerprint(config) != args.expected_profile:
+                raise ValueError("Profile changed. Review and save the schedule again.")
         if config.delete and not config.dry_run:
             raise ValueError("Mirror requires confirmation in the GUI. Use --dry-run to preview.")
         engine = SyncEngine(config, output=Console(args.json))
@@ -115,7 +130,16 @@ def dispatch(args):
 
     profiles, history = ProfileStore(), Storage()
     try:
-        if args.command == "save":
+        if args.command == "schedule":
+            from .core.schedules import Schedules
+            timers = Schedules(profiles, history)
+            if args.action == "list":
+                emit(timers.rows(), args.json)
+            else:
+                timers.change(args.action, args.name, getattr(args, "days", "daily"),
+                              getattr(args, "at", ""))
+                print(f"Schedule updated for {args.name}")
+        elif args.command == "save":
             cfg = RsyncConfig(source=args.source, destination=args.destination,
                               delete=args.mirror, compress=args.compress, partial=args.partial,
                               bwlimit=args.bwlimit, extra_options=args.extra)

@@ -254,6 +254,13 @@ class Storage(AtomicFile):
             self.warning = f"Could not read history: {exc}"
             return []
 
+    def last_scheduled(self):
+        with self._connection() as db:
+            rows = db.execute("""SELECT * FROM jobs WHERE id IN (
+                SELECT MAX(id) FROM jobs WHERE origin='scheduled' AND preview=0
+                GROUP BY profile)""")
+            return {row["profile"]: self._decode(row) for row in rows}
+
     def latest(self, names):
         """Keep the last real attempt and success visible even after previews."""
         with self._connection() as db:

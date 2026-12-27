@@ -37,7 +37,29 @@ Use `save --replace` to overwrite settings or `remove documents` to forget the p
 
 Only one job per profile can run at a time across both interfaces. A dry run applies to one invocation. For profiles saved with `--mirror`, the CLI allows only `--dry-run`. Review and confirm deletions in the GUI.
 
-`status` shows running state and latest recorded outcome. `logs` shows job summaries for the latest 100 matching jobs by default, including previews. Omit the name for all profiles. Use `--json` with list, show, run, status or logs. A completed run returns the rsync exit code. Cancellation returns 130. Scheduling is external.
+`status` shows running state and latest recorded outcome. `logs` shows job summaries for the latest 100 matching jobs by default, including previews. Omit the name for all profiles. Use `--json` with list, show, run, status or logs. A completed run returns the rsync exit code. Cancellation returns 130.
+
+## Schedules (0.9.0)
+
+![Schedules tab with sample profiles and timer states](docs/schedules.png)
+
+Install the app and open **Schedules**. Select a saved copy profile, choose a day and local time, and click **Save schedule**. Review the paths before enabling unattended copies. Existing files can be overwritten. Check mounted volumes and test SSH authentication without prompts first. Mirrors require manual confirmation and cannot be scheduled.
+
+The panel refreshes every 10 seconds while visible. It shows the next timer event and the last scheduled copy, excluding previews. **Running** means the profile is currently locked by a job from any origin. Use **History → Scheduled** for details.
+
+The following example demonstrates the lifecycle of one timer. The last command deletes the schedule and keeps the profile and files.
+
+```bash
+rsync-gui schedule set documents --days weekdays --at 02:00
+rsync-gui schedule list --json
+rsync-gui schedule pause documents
+rsync-gui schedule resume documents
+rsync-gui schedule remove documents
+```
+
+`set` creates or replaces one timer per profile and enables it. Choose `daily` (default), `weekdays` or a single day from `Mon` to `Sun`. Pausing or removing a timer leaves running jobs alone. If profile settings change, review and save the schedule again before it can run.
+
+Timers use `systemctl --user` and the installed launcher. The GUI can be closed. Your systemd user manager must be running at the scheduled time. Missed runs while logged out are not replayed at login. The app does not enable lingering. Units live under `$XDG_CONFIG_HOME/systemd/user` (normally `~/.config/systemd/user`). To investigate a service failure, use `journalctl --user -u rsync-gui-documents.service`.
 
 ## Installation and upgrades
 
@@ -95,7 +117,7 @@ The progress bar is indeterminate until the first measurement. Only successful c
 
 The interface batches updates every 100 ms and retains up to 5,000 recent lines. **Copy log** copies the displayed text. **Clear** clears the view without changing job history.
 
-## History and monitoring (0.8.0)
+## History and monitoring
 
 History shows the **100 most recent matching attempts**, newest first. Each attempt produces one row, even when mirroring requires two previews. Duration includes validation and confirmation time. **Status** distinguishes completed copies, dry runs, partial transfers, failures, and cancellations. Error codes appear in parentheses. **Traffic** sums bytes sent and received. A dash means the summary was unavailable.
 
@@ -152,6 +174,8 @@ Integration tests use temporary directories. Tests requiring rsync or PyQt6 are 
 The default copy options are `-av --info=progress2 --no-human-readable --out-format="File: %n%L"`. To change fixed arguments, see `DEFAULT_RSYNC_OPTIONS` in `src/core/config.py`.
 
 ## Uninstall
+
+Remove your schedules before uninstalling or rolling back to a release without timer support.
 
 Choose only the scope you installed. These commands remove all releases in that scope and preserve settings in `~/.config/rsync-gui`.
 
