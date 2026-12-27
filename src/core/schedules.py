@@ -112,12 +112,17 @@ class Schedules:
     @staticmethod
     def _policy(service):
         match = re.search(r" --mirror-policy (\S+)$", service or "", re.MULTILINE)
-        return MirrorPolicy.parse(match[1]) if match else None
+        if not match or re.fullmatch(r"[0-9]+:[0-9]+:[0-9a-f]{64}", match[1]):
+            # Legacy timers authorized only limited deletions.
+            return None
+        return MirrorPolicy.parse(match[1])
 
     def authorized(self, name, digest, token):
         service, timer = map(self._owned, self._paths(name))
         policy = self._policy(service)
-        if (not timer or not policy or token != policy.token()
+        if not policy:
+            raise ValueError("Save the mirror schedule again to authorize unrestricted deletions.")
+        if (not timer or token != policy.token()
                 or f" --expected-profile {digest} --mirror-policy {token}\n" not in service):
             raise ValueError("Mirror schedule missing or changed. Authorize again.")
         return policy
@@ -169,9 +174,11 @@ class Schedules:
                     upcoming = info.get("NextElapseUSecRealtime", "")
                 if not cfg or fingerprint(cfg) not in service:
                     state = "Profile changed" if cfg else "Profile missing"
+                elif cfg.delete and not policy:
+                    state = "Reauthorize"
+                    upcoming = ""
             result.append(dict(profile=name, state=state, mirror=bool(cfg and cfg.delete),
-                               maximum=policy.maximum if policy else 50,
-                               percent=policy.percent if policy else 10, calendar=calendar, next_run=upcoming,
+                               calendar=calendar, next_run=upcoming,
                                running=self.profiles.running(name), service_failed=service_failed,
                                last_status=job.status if job else "",
                                last_finished=job.timestamp if job else ""))
@@ -190,7 +197,7 @@ class Schedules:
         self.ctl("start", "--no-block", service.name)
 
     def change(self, action, name, days="daily", at="", expected=None,
-               allow_mirror=False, maximum=50, percent=10):
+               allow_mirror=False):
         paths = self._paths(name)
         with AtomicFile(self.history.directory / "schedules")._locked():
             old = [self._owned(path) for path in paths]
@@ -216,8 +223,7 @@ class Schedules:
                         policy = self._policy(old[0])
                         if not policy:
                             raise ValueError("Save the schedule again to authorize mirroring.")
-                        maximum, percent = policy.maximum, policy.percent
-                    current = MirrorPolicy.capture(cfg, ProcessRunner().run, maximum, percent)
+                    current = MirrorPolicy.capture(cfg, ProcessRunner().run)
                     if policy and current != policy:
                         raise ValueError("Directory changed. Review mounts and save the schedule again.")
                     policy = current

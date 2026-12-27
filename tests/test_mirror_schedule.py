@@ -41,9 +41,8 @@ class MirrorScheduleTests(unittest.TestCase):
         self.manager = Schedules(self.store, self.history, ctl=lambda *a: "")
         self.run_cmd = ProcessRunner().run
 
-    def save(self, maximum=50, percent=10):
-        self.manager.change("set", "docs", "Fri", "02:00", allow_mirror=True,
-                            maximum=maximum, percent=percent)
+    def save(self):
+        self.manager.change("set", "docs", "Fri", "02:00", allow_mirror=True)
         service, timer = self.manager._paths("docs")
         self.assertIn("Fri *-*-* 02:00:00", timer.read_text())
         return shlex.split(service.read_text().split("ExecStart=:")[1])[1:]
@@ -60,12 +59,15 @@ class MirrorScheduleTests(unittest.TestCase):
             self.assertTrue((self.dst / "old").exists())
             self.assertFalse((self.dst / "new").exists())
 
-    def test_thresholds(self):
-        policy = MirrorPolicy.capture(self.cfg, self.run_cmd, 50, 10)
-        self.assertEqual([policy.limit(n) for n in (0, 9, 10, 19, 1000)], [0, 0, 1, 1, 50])
-        for maximum, percent in ((-1, 10), (1001, 1), (10, -1), (1, 101)):
-            with self.assertRaises(ValueError):
-                self.save(maximum, percent)
+    def test_large_mirror_without_count_scan(self):
+        policy = MirrorPolicy.capture(self.cfg, self.run_cmd)
+        def listing(args, consume):
+            self.assertIn("--dry-run", args)
+            for i in range(1200):
+                consume(f"*deleting  |file{i}")
+            return 0
+        plan = scheduled_plan(self.cfg, listing, self.fail, policy)
+        self.assertIn("--max-delete=1200", plan)
 
     def test_changed_target_and_empty_source(self):
         args = self.save()
@@ -82,16 +84,23 @@ class MirrorScheduleTests(unittest.TestCase):
         self.invoke(args)
 
     def test_revoke_and_change(self):
-        old = self.save()
-        new = self.save(1, 20)
-        self.invoke(old)
+        args = self.save()
+        service, _ = self.manager._paths("docs")
+        token = args[-1]
+        legacy = token.replace("v2:", "50:10:")
+        service.write_text(service.read_text().replace(token, legacy))
+        self.invoke([*args[:-1], legacy])
         row, = self.manager.rows()
-        self.assertEqual((row["maximum"], row["percent"]), (1, 20))
+        self.assertEqual(row["state"], "Reauthorize")
+        self.assertNotIn("percent", row)
+        self.assertNotIn("maximum", row)
+        new = self.save()
+        self.invoke([*args[:-1], legacy])
         self.manager.change("remove", "docs")
         self.invoke(new)
 
     def test_mismatch_and_preview_failure(self):
-        policy = MirrorPolicy.capture(self.cfg, self.run_cmd, 1, 100)
+        policy = MirrorPolicy.capture(self.cfg, self.run_cmd)
 
         def listing(args, consume):
             self.assertIn("--dry-run", args)
@@ -101,16 +110,14 @@ class MirrorScheduleTests(unittest.TestCase):
         names = iter(("a", "b"))
         with self.assertRaisesRegex(ValueError, "Preview changed"):
             scheduled_plan(self.cfg, listing, self.run_cmd, policy)
-        names = iter(("a",))
-        with self.assertRaisesRegex(ValueError, "count destination"):
-            scheduled_plan(self.cfg, listing, lambda *_: 1, policy)
         with self.assertRaisesRegex(ValueError, "Preview failed"):
             scheduled_plan(self.cfg, lambda *_: 23, self.run_cmd, policy)
 
     @unittest.skipUnless(shutil.which("rsync"), "rsync unavailable")
     def test_installed_service_arguments(self):
-        self.invoke(self.save())
-        self.invoke(self.save(0, 100))
-        self.invoke(self.save(1, 100), "Completed")
+        for i in range(1001):
+            (self.dst / str(i)).touch()
+        self.invoke(self.save(), "Completed")
+        self.assertEqual(list(self.dst.iterdir()), [self.dst / "new"])
         self.assertFalse((self.dst / "old").exists())
         self.assertEqual((self.dst / "new").read_text(), "new")

@@ -98,9 +98,11 @@ class SafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare(self.cfg, malformed, None)
 
-    def test_limit(self):
-        with self.assertRaises(ValueError):
-            prepare(self.cfg, listing(*map(str, range(1001))), None)
+    def test_large_preview(self):
+        files = listing(*map(str, range(1001)))
+        plan = prepare(self.cfg, files, None)
+        self.assertEqual(len(plan.deletions), 1001)
+        self.assertIn("--max-delete=1001", prepare(self.cfg, files, plan))
 
     def test_accepted(self):
         for names in ([], ["a", " b"]):
