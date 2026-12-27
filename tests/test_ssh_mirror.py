@@ -101,12 +101,18 @@ class SSHMirrorTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
+        # OpenSSH checks every parent of AuthorizedKeysFile, including /tmp.
+        private = TemporaryDirectory(dir=Path.home())
+        self.addCleanup(private.cleanup)
+        authorized = Path(private.name) / "authorized_keys"
+        shutil.copyfile(self.root / "client.pub", authorized)
+        authorized.chmod(0o600)
         config = self.root / "sshd_config"
         config.write_text(f"""ListenAddress 127.0.0.1
 Port {port}
 HostKey {self.root}/server
 PidFile {self.root}/pid
-AuthorizedKeysFile {self.root}/client.pub
+AuthorizedKeysFile "{authorized}"
 AuthenticationMethods publickey
 PasswordAuthentication no
 KbdInteractiveAuthentication no
