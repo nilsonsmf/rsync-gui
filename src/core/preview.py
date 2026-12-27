@@ -2,7 +2,8 @@ import os
 import re
 from dataclasses import dataclass, replace
 
-from .config import RsyncConfig
+from .config import REMOTE, RsyncConfig
+from .remote import guarded_args, probe
 from .job import exit_message
 
 
@@ -19,15 +20,28 @@ class Preview:
     deletions: tuple[str, ...]
 
 
-def identities(config: RsyncConfig) -> tuple:
-    return tuple((s.st_dev, s.st_ino) for s in
-                 (os.stat(config.source), os.stat(config.destination)))
+def identities(config: RsyncConfig, run) -> tuple:
+    def local(path):
+        info = os.stat(path)
+        return info.st_dev, info.st_ino
+
+    source = local(config.source)
+    if REMOTE.fullmatch(config.destination):
+        return source, probe(config, run)
+    return source, local(config.destination)
 
 
-def preview(config: RsyncConfig, execute) -> Preview:
+def checked_args(cfg, directories, **kwargs):
+    args = cfg.build_args(**kwargs)
+    if REMOTE.fullmatch(cfg.destination):
+        return guarded_args(cfg, args, directories[1])
+    return args
+
+
+def preview(config: RsyncConfig, execute, run=None) -> Preview:
     cfg = config.validated()
-    before = identities(cfg)
-    args = replace(cfg, dry_run=True).build_args(listing=True)
+    before = identities(cfg, run)
+    args = checked_args(replace(cfg, dry_run=True), before, listing=True)
     removed = []
 
     def collect(line):
@@ -42,18 +56,20 @@ def preview(config: RsyncConfig, execute) -> Preview:
     code = execute(args, collect)
     if code:
         raise PreviewFailed(code)
-    if before != identities(cfg):
+    if before != identities(cfg, run):
         raise ValueError("Directory changed during preview.")
     return Preview(cfg, before, tuple(sorted(removed)))
 
 
-def prepare(config: RsyncConfig, execute, approved: Preview | None):
+def prepare(config: RsyncConfig, execute, approved: Preview | None, run=None):
     cfg = config.validated()
     if cfg.delete and not cfg.dry_run:
-        current = preview(cfg, execute)
+        current = preview(cfg, execute, run)
         if approved is None:
             return current
         if current != approved or cfg.validated() != cfg:
             raise ValueError("Preview changed. Review the operation again.")
-        return cfg.build_args(len(current.deletions))
+        return checked_args(cfg, current.directories, approved=len(current.deletions))
+    if cfg.delete and REMOTE.fullmatch(cfg.destination):
+        return checked_args(cfg, identities(cfg, run))
     return cfg.build_args()

@@ -93,7 +93,7 @@ com autenticação já configurada. O caminho remoto aceita letras ASCII, númer
 pontos, barras, hífens e sublinhados. Diretórios locais sobrepostos e destinos
 na raiz são bloqueados.
 
-**Mirror** exige origem não vazia e destino local existente. Antes de executar,
+**Mirror** exige origem não vazia e destino existente, local ou via SSH. Antes de executar,
 confira os volumes montados e a lista nos detalhes da confirmação. A aplicação faz uma
 simulação, pede confirmação e repete a simulação. Uma falha, troca de diretório,
 alteração na lista de exclusões ou mais de 1.000 exclusões bloqueia a operação.
@@ -106,6 +106,14 @@ Mantenha um backup independente e use **Dry run** para simular sem copiar.
 
 Opções extras aceitas incluem `--checksum`, `--update`, `--ignore-existing`,
 `--one-file-system`, `--exclude="My Files"` e `--include=PATTERN`.
+
+### Espelhamento por SSH (0.9.1)
+
+Informe um destino como `usuario@192.0.2.4:/home/usuario/backups/docs/`. Escolha **Mirror** e teste primeiro com **Dry run**. **Review mirror** mostra o endereço remoto, a quantidade de exclusões e os nomes dos arquivos. Expanda os detalhes para conferir a lista completa. Somente **Confirm SSH mirror** autoriza a transferência. A CLI permite simular espelhamentos. Os agendamentos continuam restritos a cópias.
+
+- Use um servidor Linux confiável com shell POSIX, GNU `stat` e rsync. Configure o acesso SSH sem interação e verifique a chave do servidor antes de usar o aplicativo. Chaves desconhecidas ou alteradas bloqueiam a operação.
+- A pasta precisa existir, permitir gravação e ter um caminho sem links simbólicos. O aplicativo verifica dispositivo e inode via SSH e inicia o rsync dentro da pasta conferida. Contas restritas que não permitem essas verificações são incompatíveis.
+- Confira a montagem remota e garanta que origem e destino sejam separados, especialmente com aliases SSH ou armazenamento compartilhado. O aplicativo não detecta uma montagem já ausente nem todas as sobreposições entre máquinas. Evite gravações simultâneas durante a revisão e a transferência.
 
 ## Testes
 
