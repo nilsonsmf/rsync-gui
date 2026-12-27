@@ -39,10 +39,46 @@ class SSHMirrorTests(unittest.TestCase):
     def test_require_existing_physical_directory(self):
         link = self.root / "link"
         link.symlink_to(self.dst)
-        for path in (link, self.root / "missing", self.src / "new"):
+        for path, reason in ((link, "symbolic link.*" + str(self.dst)),
+                             (self.root / "missing", "Directory missing"),
+                             (self.src / "new", "not a directory")):
             cfg = replace(self.cfg, destination="mirror-test:" + str(path), dry_run=True)
-            with self.assertRaisesRegex(ValueError, "existing writable"):
+            with self.assertRaisesRegex(ValueError, reason):
                 prepare(cfg, None, None, self.probe)
+
+    def test_linked_parent_reports_physical_destination(self):
+        alias = self.root / "alias"
+        alias.symlink_to(self.root)
+        cfg = replace(self.cfg, destination=f"mirror-test:{alias}/target/", dry_run=True)
+        with self.assertRaisesRegex(ValueError, "symbolic link") as error:
+            prepare(cfg, None, None, self.probe)
+        self.assertIn(f"Physical path: {str(self.dst)!r}", str(error.exception))
+
+    def test_diagnostics_for_remote_tools(self):
+        cfg = replace(self.cfg, dry_run=True)
+        (self.root / "sh").symlink_to("/bin/sh")
+        with patch.dict(os.environ, PATH=str(self.root)):
+            def probe(cmd, consume):
+                return ProcessRunner().run(["/bin/sh", "-c", cmd[-1]], consume)
+
+            with self.assertRaisesRegex(ValueError, "rsync was not found"):
+                prepare(cfg, None, None, probe)
+            (self.root / "rsync").symlink_to("/bin/true")
+            with self.assertRaisesRegex(ValueError, "stat was not found"):
+                prepare(cfg, None, None, probe)
+            (self.root / "stat").symlink_to("/bin/false")
+            with self.assertRaisesRegex(ValueError, "GNU stat compatibility"):
+                prepare(cfg, None, None, probe)
+
+    def test_remote_read_only_destination(self):
+        if os.geteuid() == 0:
+            self.skipTest("Root bypasses directory mode bits")
+        self.dst.chmod(0o555)
+        try:
+            with self.assertRaisesRegex(ValueError, "cannot write"):
+                prepare(self.cfg, None, None, self.probe)
+        finally:
+            self.dst.chmod(0o755)
 
     def test_reject_unsafe_paths(self):
         for path in ("/", "//", "/..", "/dir/../../etc", "/a;id", "/a b", "/a$HOME", "/a'"):
