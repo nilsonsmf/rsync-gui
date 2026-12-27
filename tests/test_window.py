@@ -225,6 +225,21 @@ class WindowTests(unittest.TestCase):
             w._dest._browse_btn.click()
         self.assertEqual(w._dest.path, "/mnt/data")
 
+    def test_history_origin_and_issue_filters(self):
+        from src.core.storage import JobRecord
+        store = self.window._storage
+        history = self.window._history
+        for origin, status in (("cli", "Failed"), ("scheduled", "Partial"), ("scheduled", "Completed")):
+            store.add_job(JobRecord("2026-12-27", "/src", "/dst", status, origin=origin))
+        history._origin.setCurrentIndex(history._origin.findData("scheduled"))
+        self.assertEqual(history._table.rowCount(), 2)
+        history._issues.setChecked(True)
+        self.assertEqual(history._table.rowCount(), 1)
+        self.assertEqual(history._table.item(0, 7).text(), "Scheduled")
+        history._table.selectRow(0)
+        history.refresh()
+        self.assertTrue(history._reuse.isEnabled())
+
     def test_history_reuse_clears_destructive_options(self):
         w = self.window
         self.run_job(False)

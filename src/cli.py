@@ -48,7 +48,14 @@ def add_commands(parser):
             cmd.add_argument("--bwlimit", default="", metavar="KIB_PER_SECOND")
             cmd.add_argument("--extra", default="", help="Allowed rsync arguments, e.g. --extra=--checksum")
         if name == "run":
+            cmd.add_argument("--scheduled", action="store_true",
+                             help="Label this invocation as started by an external scheduler")
             cmd.add_argument("--dry-run", action="store_true")
+        if name == "logs":
+            cmd.add_argument("--origin", choices=("gui", "cli", "scheduled", "legacy"))
+            cmd.add_argument("--issues", action="store_true", help="Failures, partial transfers and cancellations")
+            cmd.add_argument("--limit", type=int, default=100)
+            cmd.add_argument("--offset", type=int, default=0)
         if name in ("list", "show", "run", "status", "logs"):
             cmd.add_argument("--json", action="store_true", help="Write machine-readable output")
 
@@ -81,7 +88,8 @@ def run_profile(store, history, args):
         finally:
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
-        record = engine.record(time.monotonic() - started, args.name)
+        record = engine.record(time.monotonic() - started, args.name,
+                               "scheduled" if args.scheduled else "cli")
         try:
             history.add_job(record)
         except (OSError, yaml.YAMLError, ValueError) as exc:
@@ -126,24 +134,34 @@ def dispatch(args):
             emit(data, args.json)
         elif args.command == "run":
             return run_profile(profiles, history, args)
-        else:
-            jobs = history.get_job_history()
+        elif args.command == "logs":
+            from .core.storage import RETENTION
+            if not 1 <= args.limit <= RETENTION or not 0 <= args.offset <= RETENTION:
+                raise ValueError(f"Use a limit of 1–{RETENTION} and an offset of 0–{RETENTION}.")
+            jobs = history.get_job_history(profile=args.name, origin=args.origin, issues=args.issues,
+                                           limit=args.limit, offset=args.offset)
             if history.warning:
                 print(history.warning, file=sys.stderr)
-            if args.command == "logs":
-                emit([asdict(j) for j in jobs if not args.name or j.profile == args.name], args.json)
-            else:
-                names = profiles.all()
-                if args.name:
-                    profiles.get(args.name)
-                    names = [args.name]
-                rows = []
-                for name in names:
-                    last = next((j for j in jobs if j.profile == name), None)
-                    rows.append({"name": name, "running": profiles.running(name),
-                                 "last_status": last.status if last else "No history",
-                                 "last_finished": last.timestamp if last else None})
-                emit(rows, args.json)
+                if history.read_failed:
+                    return 2
+            emit([asdict(j) for j in jobs], args.json)
+        else:
+            names = profiles.all()
+            if args.name:
+                profiles.get(args.name)
+                names = [args.name]
+            rows = []
+            for name, (last, real, success) in history.latest(names).items():
+                rows.append({"name": name, "running": profiles.running(name),
+                             "last_status": last.status if last else "No history",
+                             "last_finished": last.timestamp if last else None,
+                             "last_origin": last.origin if last else None,
+                             "last_sync_status": real.status if real else None,
+                             "last_sync_finished": real.timestamp if real else None,
+                             "last_success": success.timestamp if success else None})
+            if history.warning:
+                print(history.warning, file=sys.stderr)
+            emit(rows, args.json)
         return 0
     except (ValueError, OSError, RuntimeError, yaml.YAMLError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

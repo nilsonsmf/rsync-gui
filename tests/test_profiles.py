@@ -103,6 +103,28 @@ assert not any(name.startswith("PyQt") for name in sys.modules)
         self.assertEqual(json.loads(result.stdout)["status"], "Failed")
         self.assertFalse(self.store.running("docs"))
 
+    def test_monitoring(self):
+        self.store.save("docs", self.config)
+        executable = self.home / "rsync"
+        executable.write_text("#!/bin/sh\nexit 0\n")
+        executable.chmod(0o700)
+        self.env["PATH"] = str(self.home)
+        success = json.loads(self.cli("run", "docs", "--json").stdout)
+        executable.write_text("#!/bin/sh\nexit 23\n")
+        failure = json.loads(self.cli("run", "docs", "--scheduled", "--json", code=23).stdout)
+        self.assertEqual(failure["origin"], "scheduled")
+        executable.write_text("#!/bin/sh\nexit 0\n")
+        self.cli("run", "docs", "--dry-run")
+        row, = json.loads(self.cli("status", "docs", "--json").stdout)
+        self.assertEqual(row["last_status"], "Simulated")
+        self.assertEqual(row["last_sync_status"], "Partial")
+        self.assertEqual(row["last_success"], success["timestamp"])
+        self.assertEqual(json.loads(self.cli("logs", "--issues", "--origin", "scheduled",
+                                             "--json").stdout), [failure])
+        self.assertEqual(json.loads(self.cli("logs", "--limit", "1", "--offset", "1",
+                                             "--json").stdout), [failure])
+        self.cli("logs", "--limit", "0", code=2)
+
     def test_rsync_exit_code_and_history(self):
         self.store.save("docs", self.config)
         executable = self.home / "rsync"
