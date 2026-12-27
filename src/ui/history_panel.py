@@ -1,5 +1,5 @@
 from PyQt6.QtWidgets import (
-    QWidget, QLineEdit, QPushButton, QHBoxLayout, QLabel,
+    QComboBox, QCheckBox, QWidget, QLineEdit, QPushButton, QHBoxLayout, QLabel,
     QVBoxLayout,
     QTableWidget,
     QTableWidgetItem,
@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
 )
 
-from PyQt6.QtCore import pyqtSignal, Qt
+from PyQt6.QtCore import pyqtSignal, Qt, QTimer
 from PyQt6.QtGui import QColor
 from ..core.storage import HISTORY_LIMIT, Storage, JobRecord
 
@@ -31,6 +31,17 @@ class HistoryPanel(QWidget):
         self._search.setClearButtonEnabled(True)
         self._search.setPlaceholderText("Search by profile, folder, date or status")
         toolbar.addWidget(self._search, 1)
+        self._origin = QComboBox()
+        self._origin.setAccessibleName("Job origin")
+        for label, value in (("All origins", None), ("Scheduled", "scheduled"),
+                             ("Desktop", "gui"), ("CLI", "cli"), ("Legacy", "legacy")):
+            self._origin.addItem(label, value)
+        toolbar.addWidget(self._origin)
+        self._issues = QCheckBox("Issues only")
+        self._issues.setToolTip("Failed, partial and cancelled jobs")
+        toolbar.addWidget(self._issues)
+        self._origin.currentIndexChanged.connect(self.refresh)
+        self._issues.toggled.connect(self.refresh)
         self._reuse = QPushButton("Reuse folders")
         self._reuse.setEnabled(False)
         self._reuse.clicked.connect(self._restore)
@@ -39,13 +50,13 @@ class HistoryPanel(QWidget):
         self._info = QLabel()
         self._info.setObjectName("caption")
         layout.addWidget(self._info)
-        self._table = QTableWidget(0, 7)
+        self._table = QTableWidget(0, 8)
         self._table.setShowGrid(False)
         self._table.verticalHeader().setDefaultSectionSize(36)
         self._search.textChanged.connect(self._filter)
         self._table.itemSelectionChanged.connect(self._selection_changed)
         self._table.setHorizontalHeaderLabels(
-            ["Date and time", "Source", "Destination", "Traffic", "Duration", "Status", "Profile"]
+            ["Date and time", "Source", "Destination", "Traffic", "Duration", "Status", "Profile", "Origin"]
         )
         self._table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -66,15 +77,35 @@ class HistoryPanel(QWidget):
 
         h.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
+        h.setSectionResizeMode(7, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self._table)
         self._unsaved = []
+        self._snapshot = None
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.refresh)
         self.refresh()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._timer.start(5000)
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        super().hideEvent(event)
+
     def refresh(self):
+        origin = self._origin.currentData()
+        issues = self._issues.isChecked()
+        jobs = [j for j in self._unsaved if (not origin or j.origin == origin)
+                and (not issues or j.status in ("Failed", "Partial", "Cancelled"))]
+        jobs.extend(self._storage.get_job_history(origin=origin, issues=issues))
+        snapshot = (jobs[:HISTORY_LIMIT], self._storage.warning)
+        if snapshot == self._snapshot:
+            return
+        self._snapshot = snapshot
         self._table.clearSelection()
         self._table.setRowCount(0)
-        jobs = self._unsaved + self._storage.get_job_history()
-        for job in jobs[:HISTORY_LIMIT]:
+        for job in snapshot[0]:
             self._add_row(job)
         self._filter()
 
@@ -101,17 +132,14 @@ class HistoryPanel(QWidget):
         noun = "job" if count == 1 else "jobs"
         self._info.setText(f"{count} {noun}  ·  Reuse folders to start with the same paths and default settings."
                            if count else ("No matching jobs." if text else "No jobs yet."))
+        if self._storage.warning:
+            self._info.setText(self._storage.warning)
         self._selection_changed()
 
     def add_job(self, job: JobRecord, *, saved=True) -> None:
         if not saved:
             self._unsaved = [job, *self._unsaved][:HISTORY_LIMIT]
-        self._table.clearSelection()
-        self._table.insertRow(0)
-        self._set_row(0, job)
-        while self._table.rowCount() > HISTORY_LIMIT:
-            self._table.removeRow(self._table.rowCount() - 1)
-        self._filter()
+        self.refresh()
 
     def _add_row(self, job: JobRecord) -> None:
         row = self._table.rowCount()
@@ -123,6 +151,8 @@ class HistoryPanel(QWidget):
         self._table.setItem(row, 1, QTableWidgetItem(job.source))
         self._table.setItem(row, 2, QTableWidgetItem(job.destination))
         self._table.setItem(row, 6, QTableWidgetItem(job.profile or "—"))
+        label = {"gui": "Desktop", "cli": "CLI"}.get(job.origin, job.origin.title())
+        self._table.setItem(row, 7, QTableWidgetItem(label))
         traffic = "—"
         if job.bytes_sent is not None and job.bytes_received is not None:
             traffic = self._format_size(job.bytes_sent + job.bytes_received)

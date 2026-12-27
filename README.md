@@ -17,7 +17,7 @@ A Python and PyQt6 desktop app for running **rsync** on Linux. Copy the contents
 
 In **History**, search by folder, date, or status. Select a job and click **Reuse folders** to load its paths in copy mode with default options. This does not start a transfer.
 
-## Profiles and command line (0.7.0)
+## Profiles and command line
 
 Choose folders and options, then click **Save profile…**. Select a profile to load it without starting a sync. Editing its settings switches to custom settings. Use **Refresh** after changes from another process. **Remove** deletes only the saved settings.
 
@@ -37,7 +37,7 @@ Use `save --replace` to overwrite settings or `remove documents` to forget the p
 
 Only one job per profile can run at a time across both interfaces. A dry run applies to one invocation. For profiles saved with `--mirror`, the CLI allows only `--dry-run`. Review and confirm deletions in the GUI.
 
-`status` shows running state and latest recorded outcome. `logs` shows job summaries from the last 100 jobs, including previews. Omit the name for all profiles. Use `--json` with list, show, run, status or logs. A completed run returns the rsync exit code. Cancellation returns 130. Scheduling is external.
+`status` shows running state and latest recorded outcome. `logs` shows job summaries for the latest 100 matching jobs by default, including previews. Omit the name for all profiles. Use `--json` with list, show, run, status or logs. A completed run returns the rsync exit code. Cancellation returns 130. Scheduling is external.
 
 ## Installation and upgrades
 
@@ -95,15 +95,32 @@ The progress bar is indeterminate until the first measurement. Only successful c
 
 The interface batches updates every 100 ms and retains up to 5,000 recent lines. **Copy log** copies the displayed text. **Clear** clears the view without changing job history.
 
-## History and YAML recovery
+## History and monitoring (0.8.0)
 
-The app keeps the **100 most recent attempts**, newest first. Each attempt produces one row, even when mirroring requires two previews. Duration includes validation and confirmation time. **Status** distinguishes completed copies, dry runs, partial transfers, failures, and cancellations. Error codes appear in parentheses. **Traffic** sums bytes sent and received. A dash means the summary was unavailable.
+History shows the **100 most recent matching attempts**, newest first. Each attempt produces one row, even when mirroring requires two previews. Duration includes validation and confirmation time. **Status** distinguishes completed copies, dry runs, partial transfers, failures, and cancellations. Error codes appear in parentheses. **Traffic** sums bytes sent and received. A dash means the summary was unavailable.
 
 Only successful copies update the 10 recent destinations. History stores paths, time, selected flags, duration, traffic, and outcome. New records omit free-form arguments and process output.
 
-The app atomically replaces `~/.config/rsync-gui/config.yaml` with permissions `0600`. A lock coordinates concurrent instances. The next write migrates legacy files. Old jobs with the prefix `-avh --progress --dry-run` are reclassified as dry runs. Other records retain their original status.
+![History showing example runs from different origins](docs/history.png)
 
-If a file contains invalid data, the app loads valid entries and saves the original bytes in `config.yaml.corrupt-*` before writing. Syntax errors can prevent recovery of the entire history. Unknown versions are never overwritten. If a write fails, check the activity log. The row remains visible for the session and the transfer result is preserved.
+**History** refreshes every five seconds while visible. Select **Scheduled** and **Issues only** to see failed, partial and cancelled attempts. These filters apply before the 100-row limit. Text search narrows the visible rows.
+
+Use the first command below in an external scheduler. `--scheduled` labels the run and starts it immediately. It does not create a timer or detect missed runs. Use `--dry-run` to preview.
+
+```bash
+rsync-gui run documents --scheduled
+rsync-gui logs --origin scheduled --issues --json
+rsync-gui logs documents --limit 50 --offset 50
+rsync-gui status documents --json
+```
+
+In `status`, `last_status` includes previews. Check `last_sync_status` for the last real attempt and `last_success` for the last successful copy across all origins. Times are local. Running state comes from the profile lock. History records a job when it finishes.
+
+### Storage and upgrades
+
+The first history access imports valid jobs and recent destinations from `~/.config/rsync-gui/config.yaml` into `history.sqlite3` in the same directory, in one transaction. The original YAML stays intact. Profiles stay in `profiles.yaml`. Close older versions before upgrading. After rollback, new YAML entries are not automatically merged into an existing database.
+
+The database is created with mode `0600` and retains up to 10,000 attempts. Unknown versions are rejected. If migration skips invalid records, check the original YAML. If a write fails, the GUI keeps the row for the session and the transfer result is preserved.
 
 ## Stopping a job
 
@@ -128,7 +145,7 @@ Integration tests use temporary directories. Tests requiring rsync or PyQt6 are 
 | `src/__main__.py`, `src/app.py` | Application entry point and Qt startup |
 | `src/core/config.py`, `src/core/preview.py` | Path validation, command arguments, and deletion previews |
 | `src/core/process.py`, `src/core/rsync_worker.py`, `src/core/job.py` | Process supervision, asynchronous execution, and outcomes |
-| `src/core/progress_parser.py`, `src/core/storage.py` | Progress, buffered output, and YAML persistence |
+| `src/core/progress_parser.py`, `src/core/storage.py` | Progress, buffered output, and SQLite history |
 | `src/ui/`, `src/core/theme.py` | Window, selectors, options, history, icons, progress, and styling |
 | `tests/` | Unit, integration, and GUI tests |
 

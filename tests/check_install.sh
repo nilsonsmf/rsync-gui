@@ -54,6 +54,8 @@ echo example > "$HOME/source/data"
 "$launcher" save docs "$HOME/source" "$HOME/dest"
 "$launcher" run docs --dry-run --json
 test ! -e "$HOME/dest/data"
-"$sandbox/usr/local/bin/rsync-gui" run docs --json
+"$sandbox/usr/local/bin/rsync-gui" run docs --scheduled --json
 cmp "$HOME/source/data" "$HOME/dest/data"
 "$launcher" logs docs --json | /usr/bin/python3 -c 'import json, sys; assert [j["status"] for j in json.load(sys.stdin)] == ["Completed", "Simulated"]'
+test -f "$HOME/.config/rsync-gui/history.sqlite3"
+"$launcher" logs docs --origin scheduled --json | /usr/bin/python3 -c 'import json, sys; row, = json.load(sys.stdin); assert row["status"] == "Completed"'

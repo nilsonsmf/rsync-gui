@@ -87,7 +87,7 @@ class SyncEngine:
             return "Cancelled"
         return self.state.name.title()
 
-    def record(self, elapsed, profile=""):
+    def record(self, elapsed, profile="", origin="gui"):
         cfg = self._config
         flags = [name for name in ("dry_run", "delete", "compress", "partial")
                  if getattr(cfg, name)]
@@ -100,5 +100,5 @@ class SyncEngine:
             bytes_sent=getattr(self.result, "bytes_sent", None),
             bytes_received=getattr(self.result, "bytes_received", None),
             elapsed_seconds=int(elapsed), status=self.status, exit_code=self.exit_code,
-            profile=profile,
+            profile=profile, origin=origin,
         )

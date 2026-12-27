@@ -1,8 +1,8 @@
-import os
+import sqlite3
 import stat
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -29,9 +29,9 @@ class StorageTests(unittest.TestCase):
         self.path.write_text(yaml.safe_dump({"job_history": [legacy]}))
         self.assertEqual(self.storage.get_job_history(), [job()])
         self.storage.add_job(job("/new"))
-        self.assertEqual(yaml.safe_load(self.path.read_text())["version"], 1)
+        self.assertEqual(yaml.safe_load(self.path.read_text()), {"job_history": [legacy]})
         self.assertEqual(Storage(self.path).get_job_history(), [job("/new"), job()])
-        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.storage.database.stat().st_mode), 0o600)
         self.assertFalse(self.storage.warning)
 
     def test_legacy_simulation(self):
@@ -49,11 +49,9 @@ class StorageTests(unittest.TestCase):
                 self.assertTrue(self.storage.warning)
                 self.assertEqual(self.path.read_bytes(), raw)
                 self.storage.add_job(job())
-                backup, = self.path.parent.glob("config.yaml.corrupt-*")
-                self.assertEqual(backup.read_bytes(), raw)
-                self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
+                self.assertEqual(self.path.read_bytes(), raw)
                 self.assertEqual(self.storage.get_job_history(), [job()])
-                backup.unlink()
+                self.storage.database.unlink()
 
     def test_keep_valid_entries(self):
         valid = asdict(job())
@@ -76,29 +74,74 @@ class StorageTests(unittest.TestCase):
             self.storage.add_job(job())
         self.assertEqual(self.path.read_bytes(), raw)
 
-    def test_failure_preserves_old_file(self):
+    def test_failed_import_retries_once(self):
+        original = yaml.safe_dump({"job_history": [asdict(job())]}).encode()
+        self.path.write_bytes(original)
+        with patch.object(Storage, "_insert", side_effect=sqlite3.OperationalError("disk full")):
+            with self.assertRaises(OSError):
+                self.storage.add_job(job("/new"))
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.storage.get_job_history(), [job()])
+        self.assertEqual(Storage(self.path).get_job_history(), [job()])
+
+    def test_atomic_rollback(self):
         self.storage.add_job(job())
-        original = self.path.read_bytes()
+        with sqlite3.connect(self.storage.database) as db:
+            db.execute("""CREATE TRIGGER reject_recent BEFORE INSERT ON recent
+                          BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
+        db.close()
+        with self.assertRaises(OSError):
+            self.storage.add_job(job("/new"))
+        self.assertEqual(self.storage.get_job_history(), [job()])
+        self.assertEqual(self.storage.get_recent_destinations(), ["/backup"])
+
+    def test_unsupported_or_damaged_db(self):
+        for raw in (b"corrupt", b"future"):
+            if raw == b"future":
+                with sqlite3.connect(self.storage.database) as db:
+                    db.execute("PRAGMA user_version=2")
+                db.close()
+                raw = self.storage.database.read_bytes()
+            else:
+                self.storage.database.write_bytes(raw)
+            self.assertEqual(self.storage.get_job_history(), [])
+            self.assertTrue(self.storage.warning)
+            with self.assertRaises(OSError):
+                self.storage.add_job(job())
+            self.assertEqual(self.storage.database.read_bytes(), raw)
+            self.storage.database.unlink()
+
+    def test_filter_before_limit_and_retention(self):
+        first = replace(job(status="Failed"), origin="scheduled", profile="work",
+                        bytes_sent=2**64-1)
+        self.storage.add_job(first)
+        for i in range(HISTORY_LIMIT):
+            self.storage.add_job(job(f"/{i}"))
+        self.assertEqual(self.storage.get_job_history(origin="scheduled", issues=True), [first])
+        self.assertEqual(self.storage.get_job_history(profile="work"), [first])
+        self.assertEqual(self.storage.get_job_history(offset=HISTORY_LIMIT), [first])
+        with patch("src.core.storage.RETENTION", 2):
+            self.storage.add_job(job("/last"))
+        self.assertEqual(self.storage.get_job_history(), [job("/last"), job(f"/{HISTORY_LIMIT-1}")])
+
+    def test_yaml_profiles_still_atomic(self):
+        from src.core.storage import AtomicFile
+        self.path.write_bytes(b"old")
         for operation in ("fsync", "replace"):
-            with patch.object(os, operation, side_effect=OSError("disk full")):
-                with self.assertRaises(OSError):
-                    self.storage.add_job(job("/new"))
-            self.assertEqual(self.path.read_bytes(), original)
+            with patch("os." + operation, side_effect=OSError("disk full")), self.assertRaises(OSError):
+                AtomicFile(self.path)._write(b"new")
+            self.assertEqual(self.path.read_bytes(), b"old")
             self.assertFalse(list(self.path.parent.glob("*.tmp-*")))
 
-    def test_backup_failure_aborts_write(self):
-        self.path.write_bytes(b"[")
-        with patch("os.fsync", side_effect=OSError("disk full")), self.assertRaises(OSError):
-            self.storage.add_job(job())
-        self.assertEqual(self.path.read_bytes(), b"[")
-
     def test_concurrent_updates(self):
+        self.path.write_text(yaml.safe_dump({"job_history": [asdict(job())]}))
+
         def save(i):
             Storage(self.path).add_job(job(f"/{i}"))
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(save, range(8)))
-        self.assertCountEqual(self.storage.get_job_history(), [job(f"/{i}") for i in range(8)])
+        self.assertCountEqual(self.storage.get_job_history(), [job()] + [job(f"/{i}") for i in range(8)])
 
     def test_history_limits_and_recent_order(self):
         records = [asdict(job(f"/{i}")) for i in range(HISTORY_LIMIT)]

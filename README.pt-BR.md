@@ -34,9 +34,9 @@ recentes. Os valores de progresso ficam no painel, separados dos nomes de
 arquivos, avisos e erros. **Copy log** copia o texto exibido e **Clear**
 limpa a visualização sem alterar o histórico de operações.
 
-## Histórico e recuperação do YAML
+## Histórico e monitoramento (0.8.0)
 
-O painel mostra as últimas **100 tentativas** em ordem decrescente de conclusão.
+O painel mostra as últimas **100 tentativas** que atendem aos filtros em ordem decrescente de conclusão.
 Cada execução gera uma linha, inclusive quando há duas prévias internas. A duração
 inclui a validação e o tempo de confirmação. A coluna **Status** distingue cópia,
 simulação, transferência parcial, falha e cancelamento. Códigos de erro aparecem
@@ -47,17 +47,26 @@ Apenas cópias concluídas atualizam os 10 destinos recentes. O histórico mant�
 caminhos, horário, opções das caixas de seleção, duração, tráfego e resultado.
 Novos registros não incluem o texto livre das opções extras nem a saída do processo.
 
-O arquivo `~/.config/rsync-gui/config.yaml` é atualizado por substituição atômica
-com permissões `0600`. Um bloqueio coordena instâncias simultâneas. O formato
-anterior é convertido na próxima gravação. Simulações antigas com o prefixo
-`-avh --progress --dry-run` são reclassificadas. Os demais registros preservam
-o resultado original.
+![Histórico com exemplos de execuções de diferentes origens](docs/history.png)
 
-Se houver dados inválidos, a aplicação carrega os registros válidos e preserva
-os bytes originais em `config.yaml.corrupt-*` antes de gravar. Erros de sintaxe
-podem impedir a leitura de todo o histórico. Versões desconhecidas não são
-sobrescritas. Se a gravação falhar, confira o aviso no log. A linha permanece
-visível na sessão e o resultado da transferência é preservado.
+A aba **History** atualiza a cada cinco segundos enquanto estiver visível. Selecione **Scheduled** e **Issues only** para ver falhas, transferências parciais e cancelamentos. Esses filtros são aplicados antes do limite de 100 linhas. A busca por texto refina as linhas exibidas.
+
+Use o primeiro comando abaixo em um agendador externo. A opção `--scheduled` identifica a origem e inicia a execução imediatamente. Ela não cria agendamentos nem detecta horários perdidos. Para simular, acrescente `--dry-run`.
+
+```bash
+rsync-gui run documents --scheduled
+rsync-gui logs --origin scheduled --issues --json
+rsync-gui logs documents --limit 50 --offset 50
+rsync-gui status documents --json
+```
+
+Em `status`, o campo `last_status` inclui simulações. Consulte `last_sync_status` para ver a última tentativa real e `last_success` para saber quando ocorreu a última cópia bem-sucedida, considerando todas as origens. Os horários são locais. O bloqueio do perfil indica se há uma execução em andamento. O histórico recebe o registro ao final da execução.
+
+### Armazenamento e atualização
+
+No primeiro acesso ao histórico, a aplicação importa as execuções válidas e os destinos recentes de `~/.config/rsync-gui/config.yaml` para `history.sqlite3` no mesmo diretório, em uma única transação. O YAML original permanece intacto. Os perfis continuam em `profiles.yaml`. Feche versões anteriores antes da atualização. Se voltar a uma versão antiga, novos registros no YAML não serão incorporados automaticamente ao banco já criado.
+
+O banco é criado com permissão `0600` e mantém até 10.000 tentativas. Versões desconhecidas são rejeitadas. Se a migração ignorar dados inválidos, confira o YAML original. Se a gravação falhar, a linha permanece visível na sessão e o resultado da transferência é preservado.
 
 ## Cancelamento e recuperação
 
@@ -104,7 +113,7 @@ Execute `python3 -m unittest discover -s tests -v` na raiz. A integração usa
 diretórios temporários. Testes dependentes de rsync ou PyQt6 são ignorados
 quando esses componentes não estão disponíveis.
 
-## Perfis e linha de comando (0.7.0)
+## Perfis e linha de comando
 
 Escolha as pastas e opções e clique em **Save profile…**. Selecione um perfil para carregar os ajustes sem iniciar a sincronização. Ao editar os ajustes, a janela passa para o modo personalizado. Use **Refresh** após alterações pelo terminal. **Remove** apaga apenas os ajustes salvos.
 
@@ -124,7 +133,7 @@ Use `save --replace` para substituir um perfil ou `remove documents` para remov�
 
 A janela e a CLI permitem uma execução por vez de cada perfil. A simulação vale apenas para aquela execução. Para perfis salvos com `--mirror`, a CLI permite somente `--dry-run`. Revise e confirme as exclusões na janela.
 
-`status` indica se o perfil está em execução e mostra o último resultado registrado. `logs` traz os resumos das últimas 100 execuções, incluindo simulações. Omita o nome para consultar todos os perfis. Use `--json` com list, show, run, status ou logs. Ao concluir, a CLI retorna o código do rsync. Cancelamentos retornam 130. O agendamento ainda depende de uma ferramenta externa.
+`status` indica se o perfil está em execução e mostra o último resultado registrado. `logs` traz os resumos das últimas 100 execuções que atendem aos filtros por padrão, incluindo simulações. Omita o nome para consultar todos os perfis. Use `--json` com list, show, run, status ou logs. Ao concluir, a CLI retorna o código do rsync. Cancelamentos retornam 130. O agendamento ainda depende de uma ferramenta externa.
 
 ## Instalação e atualização
 
@@ -167,7 +176,7 @@ Com pip instalado, execute `python3 -m pip wheel --no-deps -w dist .` para gerar
 ## Funcionalidades
 
 - Seleção de diretório local (source)
-- Input com histórico de destinos recentes (salvo em `~/.config/rsync-gui/config.yaml`)
+- Input com histórico de destinos recentes (salvo em `~/.config/rsync-gui/history.sqlite3`)
 - Opções personalizáveis:
   - Simular (`--dry-run`)
   - Espelhar (`--delete`)
@@ -204,7 +213,7 @@ rsync-gui/
     │   ├── preview.py          # Prévia e revalidação das exclusões
     │   ├── process.py          # Supervisão do grupo de processos
     │   ├── rsync_worker.py     # QThread para execução assíncrona do rsync
-    │   ├── storage.py          # Persistência YAML (histórico, destinos)
+    │   ├── storage.py          # SQLite (histórico e destinos)
     │   └── theme.py            # Dark theme (Fusion + QPalette + QSS)
     └── ui/
         ├── destination_selector.py  # QComboBox com histórico de destinos
