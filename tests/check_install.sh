@@ -59,3 +59,22 @@ cmp "$HOME/source/data" "$HOME/dest/data"
 "$launcher" logs docs --json | /usr/bin/python3 -c 'import json, sys; assert [j["status"] for j in json.load(sys.stdin)] == ["Completed", "Simulated"]'
 test -f "$HOME/.config/rsync-gui/history.sqlite3"
 "$launcher" logs docs --origin scheduled --json | /usr/bin/python3 -c 'import json, sys; row, = json.load(sys.stdin); assert row["status"] == "Completed"'
+
+# Exercise installed launchers with an isolated manager stub. No host timers.
+export XDG_CONFIG_HOME="$HOME/.config"
+mkdir -p "$HOME/bin"
+printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/systemctl"
+chmod +x "$HOME/bin/systemctl"
+export PATH="$HOME/bin:$PATH"
+units="$XDG_CONFIG_HOME/systemd/user"
+for exe in "$launcher" "$sandbox/usr/local/bin/rsync-gui"; do
+    "$exe" schedule set docs --days weekdays --at 02:00
+    grep -F -- "\"$exe\" run docs --scheduled" "$units/rsync-gui-docs.service"
+    systemd-analyze verify "$units/rsync-gui-docs.timer" "$units/rsync-gui-docs.service"
+    "$exe" schedule remove docs
+    test ! -e "$units/rsync-gui-docs.timer"
+    if "$exe" run docs --scheduled --expected-profile wrong; then
+        echo "Changed profile unexpectedly accepted" >&2
+        exit 1
+    fi
+done

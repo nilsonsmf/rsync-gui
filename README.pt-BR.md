@@ -34,7 +34,7 @@ recentes. Os valores de progresso ficam no painel, separados dos nomes de
 arquivos, avisos e erros. **Copy log** copia o texto exibido e **Clear**
 limpa a visualização sem alterar o histórico de operações.
 
-## Histórico e monitoramento (0.8.0)
+## Histórico e monitoramento
 
 O painel mostra as últimas **100 tentativas** que atendem aos filtros em ordem decrescente de conclusão.
 Cada execução gera uma linha, inclusive quando há duas prévias internas. A duração
@@ -133,7 +133,29 @@ Use `save --replace` para substituir um perfil ou `remove documents` para remov�
 
 A janela e a CLI permitem uma execução por vez de cada perfil. A simulação vale apenas para aquela execução. Para perfis salvos com `--mirror`, a CLI permite somente `--dry-run`. Revise e confirme as exclusões na janela.
 
-`status` indica se o perfil está em execução e mostra o último resultado registrado. `logs` traz os resumos das últimas 100 execuções que atendem aos filtros por padrão, incluindo simulações. Omita o nome para consultar todos os perfis. Use `--json` com list, show, run, status ou logs. Ao concluir, a CLI retorna o código do rsync. Cancelamentos retornam 130. O agendamento ainda depende de uma ferramenta externa.
+`status` indica se o perfil está em execução e mostra o último resultado registrado. `logs` traz os resumos das últimas 100 execuções que atendem aos filtros por padrão, incluindo simulações. Omita o nome para consultar todos os perfis. Use `--json` com list, show, run, status ou logs. Ao concluir, a CLI retorna o código do rsync. Cancelamentos retornam 130.
+
+## Agendamentos (0.9.0)
+
+![Aba Schedules com exemplos de perfis e agendamentos](docs/schedules.png)
+
+Abra **Schedules** pelo aplicativo instalado. Selecione um perfil de cópia, escolha o dia e a hora local e clique em **Save schedule**. Revise os caminhos antes de confirmar. A cópia pode sobrescrever arquivos. Confira a montagem dos volumes e teste a autenticação SSH sem interação. Espelhamentos exigem confirmação manual e não podem ser agendados.
+
+A aba atualiza a cada 10 segundos enquanto estiver visível. Mostra a próxima execução prevista e a última cópia agendada, sem simulações. **Running** indica que o perfil está em uso por uma execução de qualquer origem. Para ver detalhes, acesse **History → Scheduled**.
+
+O exemplo percorre as operações disponíveis. O último comando apaga o agendamento e mantém o perfil e os arquivos.
+
+```bash
+rsync-gui schedule set documents --days weekdays --at 02:00
+rsync-gui schedule list --json
+rsync-gui schedule pause documents
+rsync-gui schedule resume documents
+rsync-gui schedule remove documents
+```
+
+`set` cria ou substitui um agendamento por perfil e já o ativa. Escolha `daily` (diariamente, padrão), `weekdays` (segunda a sexta) ou um dia de `Mon` a `Sun`. Pausar ou remover mantém as cópias em andamento. Se alterar as configurações do perfil, revise e salve o agendamento novamente para liberar a execução.
+
+Os timers usam `systemctl --user` e o executável instalado. A janela pode ficar fechada. O gerenciador de usuário do systemd precisa estar ativo no horário previsto. Execuções perdidas com o gerenciador desligado não são recuperadas ao entrar na sessão. O aplicativo não ativa o modo de permanência (linger). Os arquivos ficam em `$XDG_CONFIG_HOME/systemd/user` (normalmente `~/.config/systemd/user`). Para investigar uma falha, use `journalctl --user -u rsync-gui-documents.service`.
 
 ## Instalação e atualização
 
@@ -242,6 +264,8 @@ Para adicionar opções fixas ao rsync, edite `DEFAULT_RSYNC_OPTIONS`
 em `src/core/config.py`.
 
 ## Desinstalação
+
+Remova os agendamentos antes de desinstalar ou voltar a uma versão sem suporte a timers.
 
 Remova apenas a modalidade que instalou. Os comandos removem todas as versões daquela modalidade e preservam a configuração em `~/.config/rsync-gui`.
 
