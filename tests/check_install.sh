@@ -45,3 +45,15 @@ PY
 cd "$sandbox"
 "$sandbox/usr/local/bin/rsync-gui" --check
 cmp "$config" "$sandbox/before"
+
+# The packaged CLI must share profiles across install scopes without Qt.
+export HOME="$sandbox/cli-home"
+unset DISPLAY WAYLAND_DISPLAY
+mkdir -p "$HOME/source" "$HOME/dest"
+echo example > "$HOME/source/data"
+"$launcher" save docs "$HOME/source" "$HOME/dest"
+"$launcher" run docs --dry-run --json
+test ! -e "$HOME/dest/data"
+"$sandbox/usr/local/bin/rsync-gui" run docs --json
+cmp "$HOME/source/data" "$HOME/dest/data"
+"$launcher" logs docs --json | /usr/bin/python3 -c 'import json, sys; assert [j["status"] for j in json.load(sys.stdin)] == ["Completed", "Simulated"]'

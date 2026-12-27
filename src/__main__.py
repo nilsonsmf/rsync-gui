@@ -31,7 +31,14 @@ def main():
     parser = argparse.ArgumentParser(prog="rsync-gui")
     parser.add_argument("--version", action="version", version=f"Rsync GUI {__version__}")
     parser.add_argument("--check", action="store_true", help="Test rsync and the GUI offscreen")
-    if parser.parse_args().check:
+    from .cli import add_commands, dispatch
+    add_commands(parser)
+    args = parser.parse_args()
+    if args.check and args.command:
+        parser.error("--check cannot be combined with a profile command")
+    if args.command:
+        return dispatch(args)
+    if args.check:
         check()
     else:
         from .app import main as launch
@@ -39,4 +46,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

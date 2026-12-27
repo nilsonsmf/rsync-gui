@@ -16,6 +16,8 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__
 from .icons import icon
+from .profile_bar import ProfileBar
+from ..core.profiles import ProfileStore
 from .directory_selector import DirectorySelector
 from .destination_selector import DestinationSelector
 from .options_panel import OptionsPanel
@@ -36,6 +38,8 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(icon("sync", "#67e3c3"))
 
         self._storage = Storage()
+        self._profile_lock = None
+        self._active_name = ""
         self._worker: RsyncWorker | None = None
         self._last_config: RsyncConfig | None = None
         self._stopping = False
@@ -85,6 +89,9 @@ class MainWindow(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(12)
 
+        self._profiles = ProfileBar(ProfileStore(self._storage.directory), self._snapshot)
+        self._profiles.loaded.connect(self._load_profile)
+        body.addWidget(self._profiles)
         folders = QFrame()
         folders.setObjectName("panel")
         grid = QGridLayout(folders)
@@ -141,13 +148,28 @@ class MainWindow(QMainWindow):
         body.addWidget(self._progress, 1)
         self._history = HistoryPanel(self._storage)
         self._pages.addWidget(self._history)
+        self._nav.button(1).clicked.connect(self._history.refresh)
         self._source.setFocus()
         self._history.reuse.connect(self._reuse_paths)
+        self._update_actions()
+
+    def _snapshot(self):
+        return replace(self._options.to_config(), source=self._source.path, destination=self._dest.path)
+
+    def _load_profile(self, config):
+        if self._worker:
+            return
+        self._source.path = config.source
+        self._dest.path = config.destination
+        self._options.load_profile(config)
+        self._progress.clear()
+        self._progress.set_status("Ready")
         self._update_actions()
 
     def _reuse_paths(self, source, destination):
         if self._worker:
             return
+        self._profiles.refresh()
         self._options.reset()
         self._options.set_copy_mode()
         self._progress.clear()
@@ -188,6 +210,8 @@ class MainWindow(QMainWindow):
         self._run_btn.setVisible(not busy)
         self._stop_btn.setVisible(busy)
         self._stop_btn.setEnabled(busy and not self._stopping)
+        self._profiles.setEnabled(not busy)
+        self._profiles.sync_selection()
         self._advanced.setEnabled(not busy)
         self._nav.button(1).setEnabled(not busy)
         if busy:
@@ -197,13 +221,27 @@ class MainWindow(QMainWindow):
     def _run_rsync(self, dry_run=False) -> None:
         if self._worker or self._closing:
             return
+        self._active_name = self._profiles.name
+        self._last_config = replace(self._snapshot(), dry_run=dry_run)
+        if self._active_name:
+            store = self._profiles.store
+            try:
+                self._profile_lock = store.acquire(self._active_name)
+                if self._snapshot() != store.get(self._active_name):
+                    raise ValueError("Profile changed on disk. Reload it before running.")
+            except (OSError, ValueError) as exc:
+                self._release_profile()
+                self._progress.append_log(str(exc))
+                self._progress.set_status("Cannot start profile. Check the activity log.")
+                return
         self._started = time.monotonic()
-        self._last_config = replace(
-            self._options.to_config(), source=self._source.path,
-            destination=self._dest.path, dry_run=dry_run,
-        )
         self._progress.clear()
         self._start()
+
+    def _release_profile(self):
+        if self._profile_lock:
+            self._profile_lock.close()
+            self._profile_lock = None
 
     def _start(self, approved=None) -> None:
         self._stopping = False
@@ -215,7 +253,7 @@ class MainWindow(QMainWindow):
         self._worker = RsyncWorker(cfg, approved)
         self._update_actions()
         self._worker.phase_changed.connect(self._phase_changed)
-        self._progress.attach(self._worker.output)
+        self._progress.attach(self._worker.engine.output)
         self._worker.finished.connect(self._on_finished)
         self._worker.start()
 
@@ -294,7 +332,8 @@ class MainWindow(QMainWindow):
         self._progress.detach()
         worker.deleteLater()
         self._stop_btn.setEnabled(False)
-        result = worker.result
+        engine = worker.engine
+        result = engine.result
         if isinstance(result, Preview) and not self._stopping and self._confirm(result):
             self._start(result)
             return
@@ -305,54 +344,36 @@ class MainWindow(QMainWindow):
         self._update_actions()
         if self._closing:
             QTimer.singleShot(0, self.close)
-        if worker.state is JobState.CANCELLED or isinstance(result, Preview):
-            status = "Cancelled"
-        elif result is None:
-            status = "Failed"
-            self._progress.append_log(f"Error: {worker.error}")
-        elif worker.state is JobState.PARTIAL:
-            status = "Partial"
-        elif worker.state is JobState.FAILED:
-            status = "Failed"
-        elif worker.state is JobState.SIMULATED:
-            status = "Simulated"
-        else:
-            status = "Completed"
+        status = engine.status
+        if engine.error:
+            self._progress.append_log(f"Error: {engine.error}")
 
         message = STATUS[status]
         if status == "Simulated":
             message = "Dry run complete. No files were changed."
         elif status == "Partial":
             message = "Partial transfer"
-        elif status == "Failed" and not worker.exit_code:
+        elif status == "Failed" and not engine.exit_code:
             message = "Failed. Check the activity log."
-        if worker.exit_code:
-            message += f": {exit_message(worker.exit_code)}"
+        if engine.exit_code:
+            message += f": {exit_message(engine.exit_code)}"
         self._progress.set_status(message)
         self._progress.finish(status == "Completed")
-        self._record_job(worker, status)
+        try:
+            self._record_job(engine)
+        finally:
+            self._release_profile()
 
-    def _record_job(self, worker: RsyncWorker, status: str) -> None:
-        cfg = self._last_config
-        flags = [name for name in ("dry_run", "delete", "compress", "partial")
-                 if getattr(cfg, name)]
-        destination = cfg.destination
-        if not destination.startswith("/") and not REMOTE.fullmatch(destination):
-            destination = "(invalid destination)"
-        record = self._storage.make_record(
-            source=cfg.source if cfg.source.startswith("/") else "(invalid source)",
-            destination=destination, options=" ".join(flags),
-            bytes_sent=getattr(worker.result, "bytes_sent", None),
-            bytes_received=getattr(worker.result, "bytes_received", None),
-            elapsed_seconds=int(time.monotonic() - self._started),
-            status=status, exit_code=worker.exit_code,
-        )
-        self._history.add_job(record)
-        if status == "Completed":
-            self._dest.add_destination(destination)
+    def _record_job(self, engine):
+        record = engine.record(time.monotonic() - self._started, self._active_name)
+        if record.status == "Completed":
+            self._dest.add_destination(record.destination)
+        saved = False
         try:
             self._storage.add_job(record)
+            saved = True
         except (OSError, yaml.YAMLError, ValueError, RecursionError) as exc:
             self._progress.append_log(f"Could not save history: {exc}")
         if self._storage.warning:
             self._progress.append_log(self._storage.warning)
+        self._history.add_job(record, saved=saved)

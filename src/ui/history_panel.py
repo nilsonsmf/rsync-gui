@@ -29,7 +29,7 @@ class HistoryPanel(QWidget):
         toolbar = QHBoxLayout()
         self._search = QLineEdit()
         self._search.setClearButtonEnabled(True)
-        self._search.setPlaceholderText("Search by folder, date or status")
+        self._search.setPlaceholderText("Search by profile, folder, date or status")
         toolbar.addWidget(self._search, 1)
         self._reuse = QPushButton("Reuse folders")
         self._reuse.setEnabled(False)
@@ -39,13 +39,13 @@ class HistoryPanel(QWidget):
         self._info = QLabel()
         self._info.setObjectName("caption")
         layout.addWidget(self._info)
-        self._table = QTableWidget(0, 6)
+        self._table = QTableWidget(0, 7)
         self._table.setShowGrid(False)
         self._table.verticalHeader().setDefaultSectionSize(36)
         self._search.textChanged.connect(self._filter)
         self._table.itemSelectionChanged.connect(self._selection_changed)
         self._table.setHorizontalHeaderLabels(
-            ["Date and time", "Source", "Destination", "Traffic", "Duration", "Status"]
+            ["Date and time", "Source", "Destination", "Traffic", "Duration", "Status", "Profile"]
         )
         self._table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -65,8 +65,16 @@ class HistoryPanel(QWidget):
         h.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
 
         h.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        h.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
         layout.addWidget(self._table)
-        for job in self._storage.get_job_history():
+        self._unsaved = []
+        self.refresh()
+
+    def refresh(self):
+        self._table.clearSelection()
+        self._table.setRowCount(0)
+        jobs = self._unsaved + self._storage.get_job_history()
+        for job in jobs[:HISTORY_LIMIT]:
             self._add_row(job)
         self._filter()
 
@@ -87,7 +95,7 @@ class HistoryPanel(QWidget):
         count = 0
         for row in range(self._table.rowCount()):
             visible = any(text in self._table.item(row, col).text().casefold()
-                          for col in (0, 1, 2, 5))
+                          for col in (0, 1, 2, 5, 6))
             self._table.setRowHidden(row, not visible)
             count += int(visible)
         noun = "job" if count == 1 else "jobs"
@@ -95,7 +103,9 @@ class HistoryPanel(QWidget):
                            if count else ("No matching jobs." if text else "No jobs yet."))
         self._selection_changed()
 
-    def add_job(self, job: JobRecord) -> None:
+    def add_job(self, job: JobRecord, *, saved=True) -> None:
+        if not saved:
+            self._unsaved = [job, *self._unsaved][:HISTORY_LIMIT]
         self._table.clearSelection()
         self._table.insertRow(0)
         self._set_row(0, job)
@@ -112,6 +122,7 @@ class HistoryPanel(QWidget):
         self._table.setItem(row, 0, QTableWidgetItem(job.timestamp.replace("T", " ")))
         self._table.setItem(row, 1, QTableWidgetItem(job.source))
         self._table.setItem(row, 2, QTableWidgetItem(job.destination))
+        self._table.setItem(row, 6, QTableWidgetItem(job.profile or "—"))
         traffic = "—"
         if job.bytes_sent is not None and job.bytes_received is not None:
             traffic = self._format_size(job.bytes_sent + job.bytes_received)
