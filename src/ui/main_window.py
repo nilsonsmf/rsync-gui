@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import yaml
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QSignalBlocker
 from PyQt6.QtWidgets import (
     QMainWindow, QFrame, QGridLayout, QStackedWidget, QButtonGroup,
     QWidget,
@@ -251,24 +251,50 @@ class MainWindow(QMainWindow):
             self._tip.setText("Dry run in progress. No files will change." if self._last_config.dry_run else
                               "Stopping will not undo changes already made.")
 
+    def _manual_config(self):
+        store = self._profiles.store
+        cfg = self._snapshot()
+        self._version_profile = self._active_name
+        if self._active_name:
+            self._profile_lock = store.acquire(self._active_name)
+            if cfg != store.get(self._active_name):
+                raise ValueError("Profile changed on disk. Reload it before running.")
+            return cfg
+
+        # Custom settings (including History → Reuse folders) must use fresh
+        # protection metadata, without inheriting a stored mirror/delete mode.
+        cfg = replace(cfg, marker="", source_identity="", retention=0)
+        matches = [(name, saved) for name, saved in store.all().items()
+                   if saved.marker and saved.source.rstrip("/") == cfg.source.rstrip("/")
+                   and saved.destination.rstrip("/") == cfg.destination.rstrip("/")]
+        if not matches:
+            return cfg
+        if len({(p.marker, p.source_identity, p.retention) for _, p in matches}) > 1:
+            raise ValueError("Conflicting protection settings. Select a saved profile before syncing.")
+        name, saved = matches[0]
+        self._profile_lock = store.acquire(name)
+        if saved != store.get(name):
+            raise ValueError("Protection changed. Reload the profile before running.")
+        self._version_profile = name
+        return replace(cfg, marker=saved.marker, source_identity=saved.source_identity,
+                       retention=saved.retention)
+
     def _run_rsync(self, dry_run=False) -> None:
         if self._worker or self._closing:
             return
         self._active_name = self._profiles.name
-        self._last_config = replace(self._snapshot(), dry_run=dry_run)
-        if self._active_name:
-            store = self._profiles.store
-            try:
-                self._profile_lock = store.acquire(self._active_name)
-                if self._snapshot() != store.get(self._active_name):
-                    raise ValueError("Profile changed on disk. Reload it before running.")
-            except (OSError, ValueError) as exc:
-                self._release_profile()
-                self._progress.append_log(str(exc))
-                self._progress.set_status("Cannot start profile. Check the activity log.")
-                return
+        try:
+            self._last_config = replace(self._manual_config(), dry_run=dry_run)
+        except (OSError, ValueError) as exc:
+            self._release_profile()
+            self._progress.append_log(str(exc))
+            self._progress.set_status("Cannot start profile. Check the activity log.")
+            return
         self._started = time.monotonic()
         self._progress.clear()
+        if self._last_config.retention and not dry_run:
+            self._progress.append_log(
+                f"Versioning · {self._version_profile} · {self._last_config.retention} days")
         self._start()
 
     def _release_profile(self):
@@ -398,6 +424,11 @@ class MainWindow(QMainWindow):
             message = "Failed. Check the activity log."
         if engine.exit_code:
             message += f": {exit_message(engine.exit_code)}"
+        if engine.archive_status:
+            message += {"created": " · Previous files saved in Versions",
+                        "empty": " · No previous files to archive",
+                        "unknown": " · Could not verify version"}[engine.archive_status]
+            self._versions.after_sync(self._version_profile)
         self._progress.set_status(message)
         self._progress.finish(status == "Completed")
         try:
@@ -408,7 +439,8 @@ class MainWindow(QMainWindow):
     def _record_job(self, engine):
         record = engine.record(time.monotonic() - self._started, self._active_name)
         if record.status == "Completed":
-            self._dest.add_destination(record.destination)
+            with QSignalBlocker(self._dest):
+                self._dest.add_destination(record.destination)
         saved = False
         try:
             self._storage.add_job(record)

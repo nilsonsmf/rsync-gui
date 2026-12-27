@@ -1,4 +1,5 @@
 import os
+import shutil
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
@@ -344,6 +345,54 @@ class WindowTests(unittest.TestCase):
         w._overview.refresh()
         self.wait_until(lambda: not w._overview.busy)
         self.assertEqual(w._overview.table.item(0, 0).text(), "docs")
+
+    def test_custom_mirror_uses_saved_protection(self):
+        w = self.window
+        cfg = w._snapshot()
+        store = w._profiles.store
+        store.save("docs", cfg)
+        store.protect("docs", cfg, 30)
+        w._dest.path = cfg.destination + "/"
+        calls = self.run_job(True)
+        self.assertIn("--backup", calls[-1])
+        self.assertNotIn("--backup", calls[0])
+        self.assertIn("archive=empty", w._storage.get_job_history()[0].options)
+        self.assertFalse(store.running("docs"))
+        store.save("other", cfg)
+        store.protect("other", cfg, 7)
+        with patch("src.ui.main_window.RsyncWorker.start") as start:
+            w._run_rsync()
+            start.assert_not_called()
+        self.assertIn("Conflicting protection", w._progress._log.toPlainText())
+
+    @unittest.skipUnless(shutil.which("rsync"), "rsync unavailable")
+    def test_manual_reuse_archives_and_displays_previous_file(self):
+        from src.core.protection import restore
+        w = self.window
+        cfg = w._snapshot()
+        store = w._profiles.store
+        store.save("docs", cfg)
+        protected = store.protect("docs", cfg, 30)
+        dst = Path(cfg.destination)
+        (dst / "extra").touch()
+        (dst / "file").write_text("previous")
+        (Path(cfg.source) / "file").write_text("new")
+        w._reuse_paths(cfg.source + "/", cfg.destination)
+        w.show()
+        w._run_rsync()
+        self.wait_until(lambda: w._worker is None)
+        self.assertIn("archive=created", w._storage.get_job_history()[0].options)
+        self.assertTrue((dst / "extra").exists())
+        self.assertEqual((dst / "file").read_text(), "new")
+        panel = w._versions
+        w._nav.button(4).click()
+        self.wait_until(lambda: not panel.busy)
+        self.assertEqual(panel.versions.count(), 1, panel.info.text())
+        panel.versions.setCurrentRow(0)
+        self.wait_until(lambda: not panel.busy)
+        self.assertEqual(panel.files.item(0).text(), "file")
+        restore(protected, panel.keys[0], "file", dst.parent / "recovered")
+        self.assertEqual((dst.parent / "recovered").read_text(), "previous")
 
     def test_english_interface(self):
         window = self.window

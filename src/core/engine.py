@@ -1,3 +1,4 @@
+from pathlib import Path
 import re
 from dataclasses import dataclass
 
@@ -33,6 +34,7 @@ class SyncEngine:
         self.result: RsyncResult | Preview | None = None
         self.error = ""
         self.exit_code = None
+        self.archive_status = ""
 
     def run(self, authorize=None) -> None:
         try:
@@ -90,8 +92,10 @@ class SyncEngine:
         self.state = outcome(result.return_code, self._config.dry_run)
         if self.state is JobState.COMPLETED and self._config.retention:
             try:
-                operation(self._config, "prune")
+                keys = operation(self._config, "prune")
+                self.archive_status = "created" if Path(archive).parent.name in keys else "empty"
             except Exception as exc:
+                self.archive_status = "unknown"
                 self.error = f"Sync completed. Version cleanup failed: {exc}"
 
     def _execute(self, args, consume) -> int:
@@ -115,6 +119,8 @@ class SyncEngine:
         cfg = self._config
         flags = [name for name in ("dry_run", "delete", "compress", "partial")
                  if getattr(cfg, name)]
+        if self.archive_status:
+            flags.extend([f"retention_days={cfg.retention}", f"archive={self.archive_status}"])
         if self.state is JobState.BLOCKED:
             flags.append("blocked=" + self.error.partition(": ")[2][:512])
         destination = cfg.destination
