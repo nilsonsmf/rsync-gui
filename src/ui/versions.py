@@ -18,6 +18,7 @@ class Versions(QWidget):
         super().__init__()
         self.store = profiles
         self.profiles = {}
+        self.pending_profile = ""
         self.busy = False
         body = QVBoxLayout(self)
         body.setContentsMargins(0, 0, 0, 0)
@@ -81,8 +82,14 @@ class Versions(QWidget):
         if not self.busy:
             self.refresh()
 
+    def after_sync(self, name):
+        self.pending_profile = name
+        if self.isVisible() and not self.busy:
+            self.refresh()
+
     def refresh(self):
-        previous = self.profile.currentText()
+        previous = self.pending_profile or self.profile.currentText()
+        self.pending_profile = ""
         self.profile.blockSignals(True)
         self.profile.clear()
         error = ""
@@ -103,9 +110,10 @@ class Versions(QWidget):
     def cfg(self):
         return self.profiles.get(self.profile.currentText())
 
-    def select(self):
+    def select(self, index=None, *, auto=True):
         self.versions.clear()
         self.files.clear()
+        self.filter.clear()
         cfg = self.cfg
         self.days.setCurrentIndex(0)
         if cfg:
@@ -115,6 +123,8 @@ class Versions(QWidget):
         else:
             self.info.setText("Save a profile in Sync to get started.")
         self.buttons()
+        if auto and cfg and cfg.retention and self.isVisible():
+            self.load()
 
     def buttons(self):
         enabled = bool(self.cfg and not self.busy)
@@ -139,6 +149,8 @@ class Versions(QWidget):
         else:
             self.done(result)
         self.buttons()
+        if self.pending_profile and self.isVisible() and not self.busy:
+            self.refresh()
 
     def diagnose(self):
         cfg = self.cfg
@@ -170,7 +182,7 @@ class Versions(QWidget):
 
     def saved(self, cfg):
         self.profiles[self.profile.currentText()] = cfg
-        self.select()
+        self.select(auto=False)
         self.changed.emit(self.profile.currentText())
         self.info.setText("Protection saved. Review and save any existing schedule again.")
 

@@ -12,13 +12,15 @@ A Python and PyQt6 desktop app for running **rsync** on Linux. Copy the contents
 
 **Overview** opens at startup. It refreshes every five seconds while visible. Running counts include profiles locked by previews. Outcome counts cover the latest 100 non-preview jobs, including unnamed jobs. Use **New sync** to open the editor. **Schedules → Run now** starts the saved systemd service once after confirmation, including for a paused timer. Unsaved changes to the timer form do not apply. Desktop notifications use `notify-send` (optional `libnotify-bin` on Ubuntu) when a session bus is available.
 
-## Protection and versions (0.9.3–0.9.5)
+## Protection and versions (0.9.3–0.9.6)
 
 ![Browsing previous files with a 30-day retention period](docs/versions.png)
 
 1. Save a profile and verify that both volumes are mounted. In **Versions**, choose the profile and click **Check destination** to test access and free space. Use a physical path and an existing writable destination.
 2. Choose **Marker only**, or keep previous files for 7, 15, 30 or 90 days. **Apply protection** writes or verifies `.rsync-gui-id` at the destination and records the local source device and inode. A missing marker or changed source blocks the protected profile. Review and save existing schedules again because their profile fingerprint changes.
 3. **Load versions** lists nonempty archives by date. Select a date, filter the regular files and use **Restore a copy** to recover file contents to a new local file outside the sync folders. Existing files cannot be overwritten. You can restore even if the original source is unavailable.
+
+Manual **Sync** and scheduled jobs both archive previous files. In **Custom settings**, the same source and destination (with or without trailing slashes) use the saved protection while keeping your current copy or mirror mode. If protection settings conflict, select a profile. **Versions** automatically loads the archive for a versioned profile when opened. A dry run, an unchanged file or a new file alone produces no previous copy.
 
 **Storage.** Versioning is opt-in. Real transfers use `--backup-dir` under `.rsync-gui-versions` on the destination. This preserves earlier copies of replaced and deleted files. New files with no previous copy are absent. The marker and archive names are reserved and excluded from transfers. After successful versioned syncs, expired managed generations are pruned. Marker-only mode stops archiving and pruning. Profiles sharing a destination share the archive, so use the same retention setting. Keep a separate backup against disk failure.
 

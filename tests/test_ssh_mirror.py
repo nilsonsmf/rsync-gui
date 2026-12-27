@@ -221,7 +221,10 @@ DisableForwarding yes
 
     @unittest.skipUnless(Path("/usr/sbin/sshd").exists() and shutil.which("rsync"), "sshd/rsync unavailable")
     def test_real_ssh_mirror(self):
+        from src.core.protection import enroll, operation, restore
         self.start_server()
+        self.cfg = enroll(self.cfg, 30)
+        (self.dst / "new").write_text("previous bytes")
         outside = self.root / "outside"
         outside.touch()
         dry = SyncEngine(replace(self.cfg, dry_run=True))
@@ -232,10 +235,13 @@ DisableForwarding yes
         self.assertEqual(preview.state, JobState.AWAITING_CONFIRMATION, preview.error)
         self.assertEqual(preview.result.deletions, ("old",))
         self.assertTrue((self.dst / "old").exists())
-        self.assertFalse((self.dst / "new").exists())
+        self.assertEqual(operation(self.cfg, "list"), [])
         transfer = SyncEngine(self.cfg, preview.result)
         transfer.run()
         self.assertEqual(transfer.state, JobState.COMPLETED, transfer.error)
         self.assertEqual((self.dst / "new").read_text(), "content")
         self.assertFalse((self.dst / "old").exists())
         self.assertTrue(outside.exists())
+        key, = operation(self.cfg, "list")
+        restore(self.cfg, key, "new", self.root / "recovered")
+        self.assertEqual((self.root / "recovered").read_text(), "previous bytes")

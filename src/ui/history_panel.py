@@ -163,6 +163,12 @@ class HistoryPanel(QWidget):
         if job.exit_code not in (None, 0):
             label += f" ({job.exit_code})"
         status = QTableWidgetItem(label)
+        if "archive=created" in job.options.split():
+            status.setToolTip("Previous files saved in Versions")
+        elif "archive=empty" in job.options.split():
+            status.setToolTip("Versioning enabled. No previous files archived.")
+        elif "archive=unknown" in job.options.split():
+            status.setToolTip("Could not verify version. Check Versions.")
         if job.status == "Blocked":
             status.setToolTip(job.options.partition("blocked=")[2])
         colors = {"Blocked": "#ffcf87", "Completed": "#76e6c7", "Failed": "#ffa995", "Simulated": "#99c6ff",
