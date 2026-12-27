@@ -18,7 +18,7 @@ A tela inicial **Overview** atualiza a cada cinco segundos enquanto estiver vis�
 2. Selecione **Marker only** ou retenção de 7, 15, 30 ou 90 dias. **Apply protection** cria ou verifica `.rsync-gui-id` no destino e registra o dispositivo e o inode da origem local. A falta do marcador ou a troca da origem bloqueia o perfil protegido. Revise e salve os agendamentos existentes novamente, pois a configuração do perfil mudou.
 3. **Load versions** lista por data os arquivos de versões não vazias. Selecione a data, filtre os arquivos regulares e use **Restore a copy** para recuperar o conteúdo em um novo arquivo local fora das pastas sincronizadas. Arquivos existentes são preservados. É possível restaurar mesmo com a origem indisponível.
 
-**Armazenamento.** O versionamento é opcional. As transferências reais usam `--backup-dir` dentro de `.rsync-gui-versions` no destino para preservar arquivos substituídos ou apagados. Arquivos recém-criados ainda não têm versão anterior. Os nomes do marcador e do arquivo de versões são reservados e ficam fora das transferências e da contagem de exclusões. As versões gerenciadas que venceram são removidas após sincronizações versionadas bem-sucedidas. **Marker only** suspende a criação e a limpeza das versões. Perfis com o mesmo destino compartilham o histórico de arquivos. Use a mesma retenção para eles. Mantenha um backup independente em caso de falha do disco.
+**Armazenamento.** O versionamento é opcional. As transferências reais usam `--backup-dir` dentro de `.rsync-gui-versions` no destino para preservar arquivos substituídos ou apagados. Arquivos recém-criados ainda não têm versão anterior. Os nomes do marcador e do arquivo de versões são reservados e ficam fora das transferências. As versões gerenciadas que venceram são removidas após sincronizações versionadas bem-sucedidas. **Marker only** suspende a criação e a limpeza das versões. Perfis com o mesmo destino compartilham o histórico de arquivos. Use a mesma retenção para eles. Mantenha um backup independente em caso de falha do disco.
 
 **Requisitos e limites.** A proteção, consulta e restauração via SSH precisam de Python 3 no servidor Linux. O aplicativo executa um auxiliar isolado via SSH sem instalar um agente. A estimativa usa as estatísticas do rsync quando disponíveis e o GNU stat via SSH. Pode superestimar o espaço temporário necessário e não reserva espaço. O bloqueio por usuário coordena tarefas neste computador com o mesmo caminho local resolvido ou endereço SSH. Outros computadores e aliases SSH diferentes ficam fora do bloqueio. A proteção não detecta um volume incorreto no primeiro cadastro. Versões antigas do aplicativo não reconhecem perfis protegidos ou pastas reservadas. Evite voltar a uma versão anterior com agendamentos ativos.
 
@@ -113,8 +113,8 @@ na raiz são bloqueados.
 
 **Mirror** exige origem não vazia e destino existente, local ou via SSH. Antes de executar,
 confira os volumes montados e a lista nos detalhes da confirmação. A aplicação faz uma
-simulação, pede confirmação e repete a simulação. Uma falha, troca de diretório,
-alteração na lista de exclusões ou mais de 1.000 exclusões bloqueia a operação.
+simulação, pede confirmação e repete a simulação. Uma falha, troca de diretório
+ou alteração na lista de exclusões bloqueia a operação.
 O limite de exclusões da cópia é a quantidade aprovada.
 
 A prévia não congela o sistema de arquivos. Alterações após a última verificação
@@ -183,15 +183,15 @@ rsync-gui schedule remove documents
 
 Os timers usam `systemctl --user` e o executável instalado. A janela pode ficar fechada. O gerenciador de usuário do systemd precisa estar ativo no horário previsto. Execuções perdidas com o gerenciador desligado não são recuperadas ao entrar na sessão. O aplicativo não ativa o modo de permanência (linger). Os arquivos ficam em `$XDG_CONFIG_HOME/systemd/user` (normalmente `~/.config/systemd/user`). Para investigar uma falha, use `journalctl --user -u rsync-gui-documents.service`.
 
-### Espelhamentos agendados (0.9.2)
+### Espelhamentos agendados
 
-Selecione um perfil Mirror local ou SSH em **Schedules**, ajuste o horário e os dois limites e clique em **Save schedule**. Confira as montagens e os caminhos antes de escolher **Allow scheduled deletions**. Essa autorização permite sobrescrever e excluir arquivos sem intervenção. Nenhum perfil existente é agendado automaticamente.
+Selecione um perfil Mirror local ou SSH em **Schedules**, ajuste o horário e escolha **Save schedule**. Confira as duas montagens antes de escolher **Allow scheduled deletions**. O Mirror pode apagar todos os itens extras do destino incluídos pelos filtros, independentemente da quantidade ou do percentual.
 
-Cada execução verifica a identidade das duas pastas e exige que duas simulações produzam a mesma lista de exclusões. O limite padrão é o menor entre 50 itens e 10% dos arquivos regulares do destino, arredondando para baixo. Com 37 arquivos, até 3 itens podem ser excluídos. Pastas e links também consomem o limite. Zerar qualquer limite bloqueia prévias com exclusões. Os limites não impedem sobrescritas. Evite alterações simultâneas e mantenha backups independentes.
+Na atualização, os agendamentos de Mirror antigos mostram **Reauthorize**. Selecione cada um e salve novamente para autorizar a mudança. Até lá, as execuções ficam bloqueadas. Salvar ativa o agendamento, então deixe os pausados sem alterações até querer reativá-los. Os agendamentos de cópia continuam iguais.
 
-O destino precisa do GNU find para a contagem. Via SSH, use o caminho físico e configure o acesso na sessão de usuário do systemd. A transferência é bloqueada se a origem estiver vazia, a identidade de uma pasta mudar ou a prévia exceder o limite. Passe o mouse sobre **Blocked** em **History** para consultar o motivo ou use `logs --issues --json`. Se o dispositivo mudar, confira as montagens antes de autorizar novamente.
+As duas simulações precisam terminar com sucesso e produzir a mesma lista de exclusões. A execução verifica a identidade da origem e do destino e para se a origem estiver vazia. Via SSH, use o caminho físico e configure o acesso na sessão de usuário do systemd. Passe o mouse sobre **Blocked** em **History** para consultar o motivo ou use `logs --issues --json`. Mantenha backups independentes.
 
-Pelo terminal, use `rsync-gui schedule set documents --days Fri --at 02:00 --allow-mirror --max-delete 50 --max-percent 10`. Para retomar, inclua `--allow-mirror`. A opção `run --scheduled` sozinha não autoriza exclusões.
+Pelo terminal, use `rsync-gui schedule set documents --days Fri --at 02:00 --allow-mirror`. Para retomar, inclua `--allow-mirror`. A opção `run --scheduled` sozinha não autoriza exclusões.
 
 ## Instalação e atualização
 

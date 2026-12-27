@@ -236,17 +236,13 @@ class WindowTests(unittest.TestCase):
         panel._display(panel.backend.rows(), "")
         panel.table.selectRow(0)
         self.assertTrue(panel.save.isEnabled())
-        self.assertFalse(panel.limits.isHidden())
-        self.assertEqual((panel.maximum.value(), panel.percent.value()), (50, 10))
-        panel.maximum.setValue(7)
-        panel.percent.setValue(4)
         with patch.object(panel, "_start") as start:
             with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Cancel):
                 panel.save.click()
                 start.assert_not_called()
             with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes):
                 panel.save.click()
-                self.assertEqual(start.call_args.args[0][-3:], (True, 7, 4))
+                self.assertIs(start.call_args.args[0][-1], True)
 
     def test_schedule_panel(self):
         from PyQt6.QtCore import QThreadPool

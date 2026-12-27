@@ -82,7 +82,7 @@ done
 # The manager is stubbed. Run the generated service command only in the sandbox.
 "$launcher" save sandbox-mirror "$HOME/source" "$HOME/dest" --mirror
 echo stale > "$HOME/dest/extra"
-"$launcher" schedule set sandbox-mirror --days Fri --at 02:00 --allow-mirror --max-delete 1 --max-percent 50
+"$launcher" schedule set sandbox-mirror --days Fri --at 02:00 --allow-mirror
 systemd-analyze verify "$units/rsync-gui-sandbox-mirror.timer" "$units/rsync-gui-sandbox-mirror.service"
 /usr/bin/python3 - "$units/rsync-gui-sandbox-mirror.service" "$launcher" <<'PY'
 from pathlib import Path

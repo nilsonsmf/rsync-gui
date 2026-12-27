@@ -9,9 +9,7 @@ from unittest.mock import patch
 from src.core.config import RsyncConfig
 from src.core.engine import SyncEngine
 from src.core.job import JobState
-from src.core.mirror_policy import file_count
 from src.core.preview import prepare
-from src.core.process import ProcessRunner
 from src.core.profiles import ProfileStore
 from src.core.protection import destination_lock, enroll, operation, restore, verify
 from src.core.schedules import fingerprint
@@ -81,7 +79,6 @@ class ProtectionTests(unittest.TestCase):
         (data / "unsafe").symlink_to(self.src / "new")
         key, = operation(cfg, "list")
         self.assertEqual(operation(cfg, "files", key=key), ["lost file"])
-        self.assertEqual(file_count(cfg, (), ProcessRunner().run), 0)
         target = self.root / "saved"
         restore(cfg, key, "lost file", target)
         self.assertEqual(target.read_text(), "old")

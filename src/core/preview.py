@@ -52,8 +52,6 @@ def preview(config: RsyncConfig, execute, run=None) -> Preview:
             if not match:
                 raise ValueError("Unrecognized deletion output.")
             removed.append(match[1])
-            if len(removed) > 1000:
-                raise ValueError("More than 1000 deletions. Review the directories.")
 
     code = estimate(cfg, args, execute, run, collect)
     if code:

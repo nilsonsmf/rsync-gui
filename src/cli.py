@@ -36,8 +36,6 @@ def add_commands(parser):
             cmd.add_argument("--allow-mirror", action="store_true",
                              help="Authorize unattended overwrites and deletions for this mirror")
         if action == "set":
-            cmd.add_argument("--max-delete", type=int, default=50)
-            cmd.add_argument("--max-percent", type=int, default=10)
             cmd.add_argument("--at", required=True, metavar="HH:MM")
             cmd.add_argument("--days", default="daily", help="daily, weekdays or Mon through Sun")
     for name, help_text in (
@@ -152,8 +150,7 @@ def dispatch(args):
                 emit(timers.rows(), args.json)
             else:
                 timers.change(args.action, args.name, getattr(args, "days", "daily"),
-                              getattr(args, "at", ""), allow_mirror=getattr(args, "allow_mirror", False),
-                              maximum=getattr(args, "max_delete", 50), percent=getattr(args, "max_percent", 10))
+                              getattr(args, "at", ""), allow_mirror=getattr(args, "allow_mirror", False))
                 print(f"Schedule updated for {args.name}")
         elif args.command == "save":
             cfg = RsyncConfig(source=args.source, destination=args.destination,

@@ -20,7 +20,7 @@ A Python and PyQt6 desktop app for running **rsync** on Linux. Copy the contents
 2. Choose **Marker only**, or keep previous files for 7, 15, 30 or 90 days. **Apply protection** writes or verifies `.rsync-gui-id` at the destination and records the local source device and inode. A missing marker or changed source blocks the protected profile. Review and save existing schedules again because their profile fingerprint changes.
 3. **Load versions** lists nonempty archives by date. Select a date, filter the regular files and use **Restore a copy** to recover file contents to a new local file outside the sync folders. Existing files cannot be overwritten. You can restore even if the original source is unavailable.
 
-**Storage.** Versioning is opt-in. Real transfers use `--backup-dir` under `.rsync-gui-versions` on the destination. This preserves earlier copies of replaced and deleted files. New files with no previous copy are absent. The marker and archive names are reserved and excluded from transfers and deletion counts. After successful versioned syncs, expired managed generations are pruned. Marker-only mode stops archiving and pruning. Profiles sharing a destination share the archive, so use the same retention setting. Keep a separate backup against disk failure.
+**Storage.** Versioning is opt-in. Real transfers use `--backup-dir` under `.rsync-gui-versions` on the destination. This preserves earlier copies of replaced and deleted files. New files with no previous copy are absent. The marker and archive names are reserved and excluded from transfers. After successful versioned syncs, expired managed generations are pruned. Marker-only mode stops archiving and pruning. Profiles sharing a destination share the archive, so use the same retention setting. Keep a separate backup against disk failure.
 
 **Requirements and limits.** SSH protection, browsing and restore require Python 3 on the remote Linux host. An isolated Python helper runs over SSH without installing a remote agent. Space checks use rsync statistics when available and GNU stat over SSH. The transfer size estimate can overstate temporary space needs and cannot reserve storage. A user-local lock coordinates jobs targeting the same resolved local path or SSH address on this computer. Different SSH aliases and other clients are outside this lock. Protection cannot detect an incorrect volume at initial enrollment. Older releases do not support protected profiles or reserved folders. Avoid downgrading with active timers.
 
@@ -79,15 +79,15 @@ rsync-gui schedule remove documents
 
 Timers use `systemctl --user` and the installed launcher. The GUI can be closed. Your systemd user manager must be running at the scheduled time. Missed runs while logged out are not replayed at login. The app does not enable lingering. Units live under `$XDG_CONFIG_HOME/systemd/user` (normally `~/.config/systemd/user`). To investigate a service failure, use `journalctl --user -u rsync-gui-documents.service`.
 
-### Scheduled mirrors (0.9.2)
+### Scheduled mirrors
 
-Select a local or SSH mirror in **Schedules**, set the time and both limits, then choose **Save schedule**. Verify the mounted volumes and paths before choosing **Allow scheduled deletions**. This authorizes unattended overwrites and deletions. No existing profile is enrolled automatically.
+Select a local or SSH mirror in **Schedules**, set the time and choose **Save schedule**. Verify both mounts before choosing **Allow scheduled deletions**. Mirror can delete every extra destination item included by the filters, regardless of count or percentage.
 
-Each run checks both directory identities, previews changes twice and requires matching deletion lists. By default the cap is the smaller of 50 entries and 10% of regular files at the destination, rounded down. With 37 files, up to 3 entries can be deleted. Directories and links also consume the cap. Set either limit to zero to block any preview with deletions. Limits do not prevent overwrites. Avoid concurrent changes and keep independent backups.
+**Upgrading:** older mirror timers show **Reauthorize**. Select each one and save it again to authorize the change. Until then its runs are blocked. Saving enables the timer, so leave paused schedules untouched until you want them active. Copy timers are unaffected.
 
-The destination needs GNU find for counting. SSH mirrors also require the physical path and working SSH access in the systemd user session. If the source is empty, a directory changes or a preview exceeds the cap, the transfer is blocked. Hover over **Blocked** in **History** for the reason or inspect `logs --issues --json`. Verify mounts before reauthorizing after a device change.
+Both previews must succeed and match. The job checks the source and destination identities and stops if the source is empty. SSH mirrors require a physical path and working SSH access in the systemd user session. Hover over **Blocked** in **History** for the reason or inspect `logs --issues --json`. Keep independent backups.
 
-For CLI setup use `rsync-gui schedule set documents --days Fri --at 02:00 --allow-mirror --max-delete 50 --max-percent 10`. Resuming a mirror also requires `--allow-mirror`. The `run --scheduled` label alone never authorizes deletions.
+For CLI setup use `rsync-gui schedule set documents --days Fri --at 02:00 --allow-mirror`. Resuming a mirror also requires `--allow-mirror`. The `run --scheduled` label alone never authorizes deletions.
 
 ## Installation and upgrades
 
@@ -131,7 +131,7 @@ With pip available, run `python3 -m pip wheel --no-deps -w dist .`. The wheel pr
 
 The source must be an absolute local path. The app copies the folder's **contents**. Choose an absolute local destination or use `[user@]host:/directory` with SSH authentication already configured. Remote paths accept ASCII letters, digits, periods, slashes, hyphens, and underscores. Local folders must not overlap. Root destinations are blocked.
 
-**Mirror** requires a nonempty source and an existing local or SSH destination. Check the mounted volumes and inspect the deletion list in the confirmation dialog. The app runs a dry run, requests confirmation, then repeats the dry run. It blocks the transfer if either preview fails, a directory changes identity, the deletion list changes, or the list exceeds 1,000 entries. The approved count sets the deletion limit.
+**Mirror** requires a nonempty source and an existing local or SSH destination. Check the mounted volumes and inspect the deletion list in the confirmation dialog. The app runs a dry run, requests confirmation, then repeats the dry run. It blocks the transfer if either preview fails, a directory changes identity, or the deletion list changes. Rsync may delete at most the number of items in the matching previews.
 
 A preview does not freeze the filesystem. Changes after the last check can affect which files are deleted. The limit does not prevent overwrites. Device and inode checks cannot detect a volume that was already unmounted before the first preview. Keep an independent backup.
 
