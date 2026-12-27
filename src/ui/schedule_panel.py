@@ -21,7 +21,9 @@ class Refresh(QRunnable):
 
     def run(self):
         try:
-            if self.args:
+            if self.args and self.args[0] == "run":
+                self.schedules.run_now(self.args[1], self.args[4])
+            elif self.args:
                 self.schedules.change(*self.args)
             rows = self.schedules.rows()
         except Exception as exc:
@@ -102,6 +104,9 @@ class SchedulePanel(QWidget):
         self.save.clicked.connect(lambda: self._change("set"))
         form.addWidget(self.save)
         form.addStretch()
+        self.now = QPushButton("Run now")
+        self.now.clicked.connect(lambda: self._change("run"))
+        form.addWidget(self.now)
         self.pause = QPushButton("Pause")
         self.pause.clicked.connect(lambda: self._change("resume" if self.pause.text() == "Resume" else "pause"))
         self.remove = QPushButton("Remove schedule")
@@ -156,6 +161,8 @@ class SchedulePanel(QWidget):
         self.remove.setToolTip("Save a schedule first." if state == "Not scheduled" else
                                "Select a schedule first." if not state else "")
         self.save.setEnabled(editable)
+        self.now.setEnabled(not self._busy and state in ("Active", "Paused") and not self._selected().get("running"))
+        self.now.setToolTip("Start the saved service once without changing its timer.")
         self.pause.setText("Resume" if state == "Paused" else "Pause")
         self.pause.setEnabled(not self._busy and state in ("Paused", "Active"))
         self.remove.setEnabled(bool(not self._busy and state and state != "Not scheduled"))
@@ -228,7 +235,7 @@ class SchedulePanel(QWidget):
         expected = None
         mirror = False
         maximum, percent = self.maximum.value(), self.percent.value()
-        if action in ("set", "resume"):
+        if action in ("set", "resume", "run"):
             try:
                 cfg = self.backend.profiles.get(name)
             except (OSError, ValueError) as exc:
@@ -243,13 +250,17 @@ class SchedulePanel(QWidget):
             message = (f"Enable automatic copies for {name} ({when})?\n\n"
                        f"{cfg.source}\n→ {cfg.destination}\n\nExisting files may be overwritten.")
             if mirror:
-                if action == "resume":
+                if action in ("resume", "run"):
                     maximum, percent = row["maximum"], row["percent"]
                 message = (f"Allow unattended mirror deletions for {name} ({when})?\n\n"
                            f"{cfg.source}\n→ {cfg.destination}\n\n"
                            f"Each run may overwrite files and delete up to {maximum} items or "
                            f"{percent}% of destination files, whichever is lower. "
                            "Check both mounts. Changes cannot be undone.")
+            if action == "run":
+                message = (f"Run the saved schedule for {name} now?\n\n"
+                           f"{cfg.source}\n→ {cfg.destination}\n\nFiles may be overwritten."
+                           + (f" Up to {maximum} items or {percent}% may be deleted." if mirror else ""))
         else:
             message = f"{action.capitalize()} the schedule for {name}? A running copy will continue."
         box = QMessageBox(self)
@@ -260,7 +271,7 @@ class SchedulePanel(QWidget):
         box.setStandardButtons(buttons.Yes | buttons.Cancel)
         if mirror:
             box.setIcon(QMessageBox.Icon.Warning)
-            box.button(buttons.Yes).setText("Allow scheduled deletions")
+            box.button(buttons.Yes).setText("Run mirror now" if action == "run" else "Allow scheduled deletions")
         box.setDefaultButton(buttons.Cancel)
         self._timer.stop()
         accepted = box.exec() == buttons.Yes

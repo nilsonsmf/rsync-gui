@@ -20,7 +20,11 @@ MARK = "# Managed by rsync-gui v1\n"
 
 
 def fingerprint(config):
-    return hashlib.sha256(json.dumps(asdict(config), sort_keys=True).encode()).hexdigest()
+    data = asdict(config)
+    if not config.marker:
+        for key in ("marker", "source_identity", "retention"):
+            del data[key]  # Preserve existing 0.9.2 service fingerprints.
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
 def launcher_path():
@@ -172,6 +176,18 @@ class Schedules:
                                last_status=job.status if job else "",
                                last_finished=job.timestamp if job else ""))
         return result
+
+    def run_now(self, name, expected):
+        service, timer = self._paths(name)
+        cfg = self.profiles.get(name)
+        content = self._owned(service)
+        if not content or not self._owned(timer) or fingerprint(cfg) != expected or expected not in content:
+            raise ValueError("Save the schedule again before starting it.")
+        if cfg.delete and not self._policy(content):
+            raise ValueError("Missing mirror authorization.")
+        if self.profiles.running(name):
+            raise ValueError("Profile is already running.")
+        self.ctl("start", "--no-block", service.name)
 
     def change(self, action, name, days="daily", at="", expected=None,
                allow_mirror=False, maximum=50, percent=10):

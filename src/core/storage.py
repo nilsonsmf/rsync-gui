@@ -261,6 +261,12 @@ class Storage(AtomicFile):
                 GROUP BY profile)""")
             return {row["profile"]: self._decode(row) for row in rows}
 
+    def recent_outcomes(self):
+        with self._connection() as db:
+            return dict(db.execute("""SELECT status, count(*) FROM (
+                SELECT status FROM jobs WHERE preview=0 ORDER BY id DESC LIMIT 100
+            ) GROUP BY status"""))
+
     def latest(self, names):
         """Keep the last real attempt and success visible even after previews."""
         with self._connection() as db:

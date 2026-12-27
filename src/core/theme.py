@@ -28,6 +28,8 @@ QLabel#caption { font-size: 13px; color: #a3b4c9; }
 QLabel#muted { font-size: 13px; color: #9cacc1; }
 QLabel#warning { font-size: 13px; color: #ffb39d; }
 QLabel#mark { background: #67e3c3; border-radius: 10px; }
+QListWidget { background: #101620; border: 1px solid #344153; border-radius: 7px; padding: 4px; }
+QListWidget::item { padding: 9px 10px; }
 QFrame#panel { background: #181f2b; border: 1px solid #2b3646; border-radius: 12px; }
 QFrame#separator { background: #293545; }
 QLabel#field { font-weight: bold; color: #dde7f4; }

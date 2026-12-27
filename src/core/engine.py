@@ -2,6 +2,7 @@ import re
 from dataclasses import dataclass
 
 from .storage import Storage
+from .protection import destination_lock, verify, operation
 
 from .job import JobState, outcome
 from .process import Cancelled, ProcessRunner
@@ -35,48 +36,63 @@ class SyncEngine:
 
     def run(self, authorize=None) -> None:
         try:
-            self._runner.check_cancelled()
-            if authorize or (self._config.delete and not self._config.dry_run):
-                self.state = JobState.PREVIEWING
-                self.phase_changed(self.state)
-            if authorize:
-                from .mirror_policy import scheduled_plan
-                policy = authorize()
-                plan = scheduled_plan(self._config, self._execute, self._runner.run, policy)
-                if authorize() != policy:
-                    raise ValueError("Mirror authorization changed during preview.")
-            else:
-                plan = prepare(self._config, self._execute, self._approved, self._runner.run)
-            self._runner.check_cancelled()
-            if isinstance(plan, Preview):
-                self.state = JobState.AWAITING_CONFIRMATION
-                self.result = plan
-                return
-            self.state = JobState.RUNNING
-            self.phase_changed(self.state)
-            result = RsyncResult()
-
-            def parse(line):
-                progress = RsyncProgressParser.parse(line)
-                if progress is not None:
-                    self.output.update(progress)
-                    return
-                self.output.append(line)
-                if totals := _TOTALS.match(line):
-                    result.bytes_sent, result.bytes_received = map(int, totals.groups())
-
-            result.return_code = self._execute(plan, parse)
-            self.exit_code = result.return_code
-            self.result = result
-            self.state = outcome(result.return_code, self._config.dry_run)
+            with destination_lock(self._config.destination):
+                self._sync(authorize)
         except Cancelled:
             self.state = JobState.CANCELLED
         except Exception as exc:
-            blocked = authorize and self.state is JobState.PREVIEWING
+            blocked = authorize and self.state in (JobState.PREVIEWING, JobState.STARTING)
             self.state = JobState.BLOCKED if blocked else JobState.FAILED
             if isinstance(exc, PreviewFailed):
                 self.exit_code = exc.code
             self.error = f"{type(exc).__name__}: {exc}"
+
+    def _sync(self, authorize):
+        self._runner.check_cancelled()
+        if not self._config.dry_run:
+            self.state = JobState.PREVIEWING
+            self.phase_changed(self.state)
+        verify(self._config)
+        if authorize:
+            from .mirror_policy import scheduled_plan
+            policy = authorize()
+            plan = scheduled_plan(self._config, self._execute, self._runner.run, policy)
+            if authorize() != policy:
+                raise ValueError("Mirror authorization changed during preview.")
+        else:
+            plan = prepare(self._config, self._execute, self._approved, self._runner.run)
+        self._runner.check_cancelled()
+        if isinstance(plan, Preview):
+            self.state = JobState.AWAITING_CONFIRMATION
+            self.result = plan
+            return
+        verify(self._config)
+        if self._config.retention and not self._config.dry_run:
+            archive = operation(self._config, "begin")
+            plan[:0] = ["--backup", "--backup-dir=" + archive]
+        self._runner.check_cancelled()
+        self.state = JobState.RUNNING
+        self.phase_changed(self.state)
+        result = RsyncResult()
+
+        def parse(line):
+            progress = RsyncProgressParser.parse(line)
+            if progress is not None:
+                self.output.update(progress)
+                return
+            self.output.append(line)
+            if totals := _TOTALS.match(line):
+                result.bytes_sent, result.bytes_received = map(int, totals.groups())
+
+        result.return_code = self._execute(plan, parse)
+        self.exit_code = result.return_code
+        self.result = result
+        self.state = outcome(result.return_code, self._config.dry_run)
+        if self.state is JobState.COMPLETED and self._config.retention:
+            try:
+                operation(self._config, "prune")
+            except Exception as exc:
+                self.error = f"Sync completed. Version cleanup failed: {exc}"
 
     def _execute(self, args, consume) -> int:
         def output(line):

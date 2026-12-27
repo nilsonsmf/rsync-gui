@@ -121,6 +121,9 @@ def run_profile(store, history, args):
             history.add_job(record)
         except (OSError, yaml.YAMLError, ValueError) as exc:
             print(f"Could not save history: {exc}", file=sys.stderr)
+        if args.scheduled:
+            from .core.notifications import notify
+            notify(record)
         if history.warning:
             print(history.warning, file=sys.stderr)
         emit(asdict(record), args.json)
