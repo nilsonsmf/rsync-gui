@@ -13,15 +13,25 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Install runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y rsync python3-pyqt6 python3-yaml
+          sudo apt-get install -y rsync python3-pyqt6 python3-yaml python3-venv python3-pip libegl1 libxkbcommon0
       - name: Check dependencies and run suite
         run: |
           rsync --version
           /usr/bin/python3 -c 'from PyQt6.QtWidgets import QApplication'
           /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Build and check the wheel
+        run: |
+          /usr/bin/python3 -m pip wheel --no-deps --wheel-dir dist .
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/wheel-test"
+          "$RUNNER_TEMP/wheel-test/bin/python" -m pip install --no-index --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          ./wheel-test/bin/rsync-gui --version
+          ./wheel-test/bin/rsync-gui --check
+      - name: Test clean install, upgrade, failed update and rollback
+        run: bash tests/check_install.sh

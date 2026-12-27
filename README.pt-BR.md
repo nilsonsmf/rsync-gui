@@ -104,44 +104,43 @@ Execute `python3 -m unittest discover -s tests -v` na raiz. A integração usa
 diretórios temporários. Testes dependentes de rsync ou PyQt6 são ignorados
 quando esses componentes não estão disponíveis.
 
-## Requisitos
+## Instalação e atualização da v0.6.0
 
-- Python 3.10+
-- rsync 3.1 ou superior instalado no sistema (`sudo apt install rsync`)
+Requer Linux, Python 3.10 ou superior e rsync 3.1 ou superior. Instale as dependências pelo gerenciador da sua distribuição. No Ubuntu 24.04, escolha a modalidade desejada.
 
-## Instalação
+**Por usuário** (padrão sem sudo). O instalador usa um ambiente virtual por versão e baixa as versões fixadas em `requirements.txt`. O lançador fica em `~/.local/bin/rsync-gui`. Inclua `~/.local/bin` no PATH ou abra pelo menu.
 
 ```bash
-git clone https://github.com/nilsonsmf/rsync-gui.git rsync-gui
+sudo apt install python3 python3-venv rsync libegl1 libxkbcommon0 libxcb-cursor0
+git clone https://github.com/nilsonsmf/rsync-gui.git
 cd rsync-gui
-chmod +x install.sh
-sudo ./install.sh
+bash install.sh --user
 ```
 
-**Atenção ao atualizar.** O instalador remove a versão anterior de `/opt/rsync-gui/` antes de criar o novo ambiente virtual.
-
-O `install.sh` copia a aplicação para `/opt/rsync-gui/`, instala as dependências
-de sistema (rsync, python3, pip), cria o ambiente virtual, e gera:
-
-- Lançador em `/usr/local/bin/rsync-gui`
-- Atalho no menu de aplicações (`.desktop`)
-- Ícone SVG
-
-Após a instalação, execute com:
+**Para todos os usuários** (inclusive para atualizar a instalação anterior em `/opt`). Na raiz do repositório, use os pacotes Python do sistema. O instalador não executa pip como root. O comando antigo `sudo bash install.sh` continua funcionando.
 
 ```bash
-rsync-gui
+sudo apt install python3 python3-pyqt6 python3-yaml rsync
+sudo bash install.sh --system
 ```
 
-## Execução sem instalação (desenvolvimento)
+### Atualizar e voltar à versão anterior
 
-```bash
-chmod +x run.sh
-./run.sh
-```
+Na raiz do repositório, execute `git pull --ff-only origin main` e repita o comando de instalação na mesma modalidade. Cada instalação cria uma nova pasta em `~/.local/share/rsync-gui/releases` ou `/opt/rsync-gui/releases`. A troca do lançador é atômica e ocorre após verificar o rsync e abrir a janela em modo offscreen, com configuração temporária. Feche e reabra o aplicativo para usar a nova versão.
 
-O script `run.sh` cria automaticamente um ambiente virtual (`.venv`),
-instala as dependências (PyQt6, PyYAML) e inicia a aplicação.
+| Operação | Por usuário | Sistema |
+| --- | --- | --- |
+| Verificar a versão | `~/.local/bin/rsync-gui --version` | `/usr/local/bin/rsync-gui --version` |
+| Testar sem copiar arquivos | `~/.local/bin/rsync-gui --check` | `/usr/local/bin/rsync-gui --check` |
+| Voltar uma versão | `bash install.sh --user --rollback` | `sudo bash install.sh --system --rollback` |
+
+A reversão exige uma instalação anterior preservada. A versão antiga em `/opt` passa por uma verificação de importação. Configurações e histórico não são revertidos. As versões antigas ocupam espaço até a remoção manual. Se houver duas instalações, use `type -a rsync-gui` para identificar o lançador utilizado.
+
+### Desenvolvimento e pacote wheel
+
+Na raiz do repositório, `bash run.sh` cria `.venv` e atualiza as dependências quando `requirements.txt` muda. Use `bash run.sh --check` para testar sem abrir uma janela visível.
+
+Com pip instalado, execute `python3 -m pip wheel --no-deps -w dist .` para gerar o wheel. O pacote fornece o comando `rsync-gui`. A integração com o menu e a reversão são recursos do instalador.
 
 ## Funcionalidades
 
@@ -165,7 +164,9 @@ instala as dependências (PyQt6, PyYAML) e inicia a aplicação.
 
 ```
 rsync-gui/
-├── install.sh             # Instalação no sistema (Linux)
+├── install.sh             # Entrada do instalador Linux
+├── install.py             # Instalação e reversão
+├── pyproject.toml         # Empacotamento
 ├── run.sh                 # Execução local (desenvolvimento)
 ├── requirements.txt       # PyQt6, PyYAML
 ├── icons/
@@ -211,8 +212,20 @@ em `src/core/config.py`.
 
 ## Desinstalação
 
+Remova apenas a modalidade que instalou. Os comandos removem todas as versões daquela modalidade e preservam a configuração em `~/.config/rsync-gui`.
+
+Por usuário
+
 ```bash
-sudo rm -rf /opt/rsync-gui /usr/local/bin/rsync-gui /usr/local/share/applications/rsync-gui.desktop /usr/local/share/icons/hicolor/scalable/apps/rsync-gui.svg
+rm -f ~/.local/bin/rsync-gui ~/.local/share/applications/rsync-gui.desktop ~/.local/share/icons/hicolor/scalable/apps/rsync-gui.svg
+rm -rf ~/.local/share/rsync-gui
+```
+
+Sistema
+
+```bash
+sudo rm -f /usr/local/bin/rsync-gui /usr/local/share/applications/rsync-gui.desktop /usr/local/share/icons/hicolor/scalable/apps/rsync-gui.svg
+sudo rm -rf /opt/rsync-gui
 ```
 
 ---
