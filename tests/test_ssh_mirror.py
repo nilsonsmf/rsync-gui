@@ -190,6 +190,18 @@ DisableForwarding yes
         self.assertTrue(result.strip())
 
     @unittest.skipUnless(Path("/usr/sbin/sshd").exists() and shutil.which("rsync"), "sshd/rsync unavailable")
+    def test_authorized_ssh_timer(self):
+        from src.core.mirror_policy import MirrorPolicy
+        self.start_server()
+        for percent, expected in ((10, JobState.BLOCKED), (100, JobState.COMPLETED)):
+            policy = MirrorPolicy.capture(self.cfg, ProcessRunner().run, 1, percent)
+            engine = SyncEngine(self.cfg)
+            engine.run(lambda: policy)
+            self.assertEqual(engine.state, expected, engine.error)
+            self.assertEqual((self.dst / "old").exists(), expected == JobState.BLOCKED)
+        self.assertTrue((self.dst / "new").exists())
+
+    @unittest.skipUnless(Path("/usr/sbin/sshd").exists() and shutil.which("rsync"), "sshd/rsync unavailable")
     def test_real_ssh_mirror(self):
         self.start_server()
         outside = self.root / "outside"

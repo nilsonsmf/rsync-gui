@@ -227,6 +227,25 @@ class WindowTests(unittest.TestCase):
             w._dest._browse_btn.click()
         self.assertEqual(w._dest.path, "/mnt/data")
 
+    def test_authorize_scheduled_mirror(self):
+        from PyQt6.QtWidgets import QMessageBox
+        panel = self.window._schedules
+        panel.backend.profiles.save("docs", self.window._snapshot())
+        panel._display(panel.backend.rows(), "")
+        panel.table.selectRow(0)
+        self.assertTrue(panel.save.isEnabled())
+        self.assertFalse(panel.limits.isHidden())
+        self.assertEqual((panel.maximum.value(), panel.percent.value()), (50, 10))
+        panel.maximum.setValue(7)
+        panel.percent.setValue(4)
+        with patch.object(panel, "_start") as start:
+            with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Cancel):
+                panel.save.click()
+                start.assert_not_called()
+            with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes):
+                panel.save.click()
+                self.assertEqual(start.call_args.args[0][-3:], (True, 7, 4))
+
     def test_schedule_panel(self):
         from PyQt6.QtCore import QThreadPool
         from PyQt6.QtWidgets import QMessageBox

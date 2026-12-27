@@ -8,6 +8,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from .mirror_policy import MirrorPolicy
+from .process import ProcessRunner
 from .profiles import validate_name
 from .storage import AtomicFile
 
@@ -28,7 +30,7 @@ def launcher_path():
     return str(path)
 
 
-def units(name, days, at, launcher, digest):
+def units(name, days, at, launcher, digest, policy=None):
     validate_name(name)
     if days not in DAYS or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", at, re.ASCII):
         raise ValueError("Choose a valid day and local time (HH:MM).")
@@ -37,12 +39,13 @@ def units(name, days, at, launcher, digest):
     if not re.fullmatch("[0-9a-f]{64}", digest):
         raise ValueError("Invalid profile fingerprint.")
     path = launcher.replace("%", "%%")
+    extra = f" --mirror-policy {policy.token()}" if policy else ""
     service = MARK + f"""[Unit]
-Description=Rsync GUI copy for {name}
+Description=Rsync GUI sync for {name}
 
 [Service]
 Type=oneshot
-ExecStart=:"{path}" run {name} --scheduled --json --expected-profile {digest}
+ExecStart=:"{path}" run {name} --scheduled --json --expected-profile {digest}{extra}
 """
     timer = MARK + f"""[Unit]
 Description=Rsync GUI schedule for {name}
@@ -102,6 +105,19 @@ class Schedules:
             raise ValueError(f"Unmanaged unit: {path}")
         return data
 
+    @staticmethod
+    def _policy(service):
+        match = re.search(r" --mirror-policy (\S+)$", service or "", re.MULTILINE)
+        return MirrorPolicy.parse(match[1]) if match else None
+
+    def authorized(self, name, digest, token):
+        service, timer = map(self._owned, self._paths(name))
+        policy = self._policy(service)
+        if (not timer or not policy or token != policy.token()
+                or f" --expected-profile {digest} --mirror-policy {token}\n" not in service):
+            raise ValueError("Mirror schedule missing or changed. Authorize again.")
+        return policy
+
     def _state(self, timers):
         if not timers:
             return {}
@@ -126,10 +142,12 @@ class Schedules:
         for name in sorted(names):
             cfg = profiles.get(name)
             job = last.get(name)
+            policy = None
             service_failed = False
             state, calendar, upcoming = "Not scheduled", "", ""
             if name in timers:
                 service, timer = timers[name]
+                policy = self._policy(service)
                 service_path, timer_path = self._paths(name)
                 info = states.get(timer_path.name, {})
                 service_failed = states.get(service_path.name, {}).get("ActiveState") == "failed"
@@ -147,15 +165,16 @@ class Schedules:
                     upcoming = info.get("NextElapseUSecRealtime", "")
                 if not cfg or fingerprint(cfg) not in service:
                     state = "Profile changed" if cfg else "Profile missing"
-            elif cfg.delete:
-                state = "Mirror"
-            result.append(dict(profile=name, state=state, calendar=calendar, next_run=upcoming,
+            result.append(dict(profile=name, state=state, mirror=bool(cfg and cfg.delete),
+                               maximum=policy.maximum if policy else 50,
+                               percent=policy.percent if policy else 10, calendar=calendar, next_run=upcoming,
                                running=self.profiles.running(name), service_failed=service_failed,
                                last_status=job.status if job else "",
                                last_finished=job.timestamp if job else ""))
         return result
 
-    def change(self, action, name, days="daily", at="", expected=None):
+    def change(self, action, name, days="daily", at="", expected=None,
+               allow_mirror=False, maximum=50, percent=10):
         paths = self._paths(name)
         with AtomicFile(self.history.directory / "schedules")._locked():
             old = [self._owned(path) for path in paths]
@@ -165,16 +184,29 @@ class Schedules:
                 raise ValueError("No schedule for this profile.")
             if action in ("set", "resume"):
                 cfg = self.profiles.get(name)
-                if cfg.delete:
-                    raise ValueError("Mirrors require interactive confirmation.")
+                if cfg.delete and not allow_mirror:
+                    raise ValueError("Mirrors require explicit authorization to delete files.")
+                if allow_mirror and not cfg.delete:
+                    raise ValueError("The selected profile is not a mirror.")
                 cfg.validated()
                 digest = fingerprint(cfg)
                 if expected and expected != digest:
                     raise ValueError("Profile changed. Review its settings again.")
                 if action == "resume" and digest not in (old[0] or ""):
                     raise ValueError("Profile changed. Save the schedule again.")
+                policy = None
+                if cfg.delete:
+                    if action == "resume":
+                        policy = self._policy(old[0])
+                        if not policy:
+                            raise ValueError("Save the schedule again to authorize mirroring.")
+                        maximum, percent = policy.maximum, policy.percent
+                    current = MirrorPolicy.capture(cfg, ProcessRunner().run, maximum, percent)
+                    if policy and current != policy:
+                        raise ValueError("Directory changed. Review mounts and save the schedule again.")
+                    policy = current
                 if action == "set":
-                    contents = units(name, days, at, launcher_path(), digest)
+                    contents = units(name, days, at, launcher_path(), digest, policy)
             timer = paths[1].name
             info = self._state([timer]).get(timer, {}) if old[1] else {}
             if not old[1]:

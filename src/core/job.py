@@ -8,6 +8,7 @@ class JobState(Enum):
     RUNNING = auto()
     CANCELLED = auto()
     FAILED = auto()
+    BLOCKED = auto()
     PARTIAL = auto()
     SIMULATED = auto()
     COMPLETED = auto()

@@ -78,3 +78,22 @@ for exe in "$launcher" "$sandbox/usr/local/bin/rsync-gui"; do
         exit 1
     fi
 done
+
+# The manager is stubbed. Run the generated service command only in the sandbox.
+"$launcher" save sandbox-mirror "$HOME/source" "$HOME/dest" --mirror
+echo stale > "$HOME/dest/extra"
+"$launcher" schedule set sandbox-mirror --days Fri --at 02:00 --allow-mirror --max-delete 1 --max-percent 50
+systemd-analyze verify "$units/rsync-gui-sandbox-mirror.timer" "$units/rsync-gui-sandbox-mirror.service"
+/usr/bin/python3 - "$units/rsync-gui-sandbox-mirror.service" "$launcher" <<'PY'
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+args = shlex.split(Path(sys.argv[1]).read_text().split("ExecStart=:")[1])
+assert args[0] == sys.argv[2]
+subprocess.run(args, check=True, timeout=15)
+PY
+test ! -e "$HOME/dest/extra"
+cmp "$HOME/source/data" "$HOME/dest/data"
+"$launcher" schedule remove sandbox-mirror
