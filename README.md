@@ -103,11 +103,19 @@ With pip available, run `python3 -m pip wheel --no-deps -w dist .`. The wheel pr
 
 The source must be an absolute local path. The app copies the folder's **contents**. Choose an absolute local destination or use `[user@]host:/directory` with SSH authentication already configured. Remote paths accept ASCII letters, digits, periods, slashes, hyphens, and underscores. Local folders must not overlap. Root destinations are blocked.
 
-**Mirror** requires a nonempty source and an existing local destination. Check the mounted volumes and inspect the deletion list in the confirmation dialog. The app runs a dry run, requests confirmation, then repeats the dry run. It blocks the transfer if either preview fails, a directory changes identity, the deletion list changes, or the list exceeds 1,000 entries. The approved count sets the deletion limit.
+**Mirror** requires a nonempty source and an existing local or SSH destination. Check the mounted volumes and inspect the deletion list in the confirmation dialog. The app runs a dry run, requests confirmation, then repeats the dry run. It blocks the transfer if either preview fails, a directory changes identity, the deletion list changes, or the list exceeds 1,000 entries. The approved count sets the deletion limit.
 
 A preview does not freeze the filesystem. Changes after the last check can affect which files are deleted. The limit does not prevent overwrites. Device and inode checks cannot detect a volume that was already unmounted before the first preview. Keep an independent backup.
 
 Supported extra options include `--checksum`, `--update`, `--ignore-existing`, `--one-file-system`, `--exclude="My Files"`, and `--include=PATTERN`.
+
+### SSH mirrors (0.9.1)
+
+Enter a destination such as `user@192.0.2.4:/home/user/backups/docs/`. Choose **Mirror** and test **Dry run** first. **Review mirror** shows the remote address, deletion count and file names. Expand the details to inspect the complete list. Only **Confirm SSH mirror** authorizes the transfer. The CLI can preview remote mirrors but cannot apply them. Schedules remain copy-only.
+
+- Use a trusted Linux server with a POSIX shell, GNU `stat` and rsync. Configure noninteractive SSH access and verify the server host key before using the app. Unknown or changed keys block the operation.
+- Use a writable, existing physical directory without symlinks in its path. The app checks the device and inode over SSH and starts the receiver inside that verified directory. Restricted accounts that cannot run these checks are unsupported.
+- Verify the remote mount and ensure that source and destination are separate, especially with SSH aliases or shared storage. The app cannot detect an already missing mount or all cross-host overlaps. Avoid concurrent writes during review and transfer.
 
 ## Progress and activity log
 

@@ -206,9 +206,11 @@ class WindowTests(unittest.TestCase):
 
     def test_mode_and_path_guards(self):
         w = self.window
-        w._dest.path = "user@server:/backup"
+        w._dest.path = "user@server:/"
         self.assertFalse(w._run_btn.isEnabled())
         self.assertFalse(w._simulate.isEnabled())
+        w._dest.path = "user@server:/backup"
+        self.assertTrue(w._simulate.isEnabled())
         w._options._copy.click()
         self.assertFalse(w._options.to_config().delete)
         self.assertTrue(w._run_btn.isEnabled())
@@ -296,6 +298,16 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(panel.to_config().compress)
         self.assertEqual(panel.to_config().bwlimit, "")
         self.assertTrue(panel.to_config().delete)
+
+    def test_remote_mirror_actions(self):
+        w = self.window
+        w._dest.path = "user@192.0.2.4:/home/user/snapshots/backup/"
+        self.assertTrue(w._run_btn.isEnabled())
+        self.assertTrue(w._simulate.isEnabled())
+        self.assertIn("SSH mirror", w._hint.text())
+        self.assertEqual(w._run_btn.text().strip(), "Review mirror")
+        self.assertEqual(w._snapshot().validated().destination,
+                         "user@192.0.2.4:/home/user/snapshots/backup")
 
     def test_english_interface(self):
         window = self.window

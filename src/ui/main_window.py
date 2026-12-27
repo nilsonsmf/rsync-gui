@@ -27,7 +27,7 @@ from .history_panel import HistoryPanel, STATUS
 from ..core.job import JobState, exit_message
 from ..core.preview import Preview
 from ..core.rsync_worker import RsyncWorker
-from ..core.config import REMOTE, RsyncConfig
+from ..core.config import REMOTE, RsyncConfig, safe_remote_path
 from ..core.storage import Storage
 
 
@@ -188,20 +188,23 @@ class MainWindow(QMainWindow):
         count = sum(map(bool, (cfg.partial, cfg.compress, cfg.bwlimit, cfg.extra_options)))
         self._advanced.setText(" Advanced options" + (f" ({count})" if count else ""))
         src, dst = self._source.path, self._dest.path
+        remote = REMOTE.fullmatch(dst)
         blocked = ""
         if not src or not dst:
             blocked = "Choose a source and destination to get started."
         elif not src.startswith("/"):
             blocked = "Enter the full path to a local source folder."
-        elif not dst.startswith("/") and not REMOTE.fullmatch(dst):
+        elif not dst.startswith("/") and not remote:
             blocked = "Enter an absolute path or user@host:/path."
-        elif cfg.delete and not dst.startswith("/"):
-            blocked = "Mirroring requires a local destination."
+        elif remote and not safe_remote_path(remote[1]):
+            blocked = "Choose a non-root remote directory without special characters."
         elif src.rstrip("/") == dst.rstrip("/") or not dst.rstrip("/"):
             blocked = "Choose a destination other than the source or root folder."
         self._tip.setText(blocked or "Use Dry run to preview changes first.")
         self._hint.setText("Review the files to be deleted before confirming the mirror."
                            if cfg.delete else "The contents of the source folder will be copied to the destination.")
+        if cfg.delete and remote and not blocked:
+            self._hint.setText("SSH mirror checks the remote folder and previews deletions before confirmation.")
         self._hint.setStyleSheet("color: #ffb39d; font-size: 13px;" if cfg.delete else
                                  "color: #a3b4c9; font-size: 13px;")
         self._run_btn.setText(" Review mirror" if cfg.delete else " Sync now")
@@ -312,7 +315,8 @@ class MainWindow(QMainWindow):
     def _confirm(self, plan: Preview) -> bool:
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle("Review mirror")
+        remote = REMOTE.fullmatch(plan.config.destination)
+        box.setWindowTitle("Review SSH mirror" if remote else "Review mirror")
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(
             f"Source: {plan.config.source}\nDestination: {plan.config.destination}\n\n"
@@ -321,10 +325,16 @@ class MainWindow(QMainWindow):
             "This operation cannot be undone."
         )
         if plan.deletions:
-            box.setDetailedText("\n".join(repr(name) for name in plan.deletions))
+            names = [repr(name) for name in plan.deletions]
+            if remote:
+                summary = "\n".join(name[:130] for name in names[:5])
+                if len(names) > 5 or any(len(name) > 130 for name in names):
+                    summary += "\nSee details for the complete deletion list."
+                box.setInformativeText(summary)
+            box.setDetailedText("\n".join(names))
         buttons = QMessageBox.StandardButton
         box.setStandardButtons(buttons.Yes | buttons.Cancel)
-        box.button(buttons.Yes).setText("Confirm mirror")
+        box.button(buttons.Yes).setText("Confirm SSH mirror" if remote else "Confirm mirror")
         box.button(buttons.Cancel).setText("Cancel")
         box.setDefaultButton(buttons.Cancel)
         return box.exec() == buttons.Yes

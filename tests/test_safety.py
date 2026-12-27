@@ -35,7 +35,7 @@ class SafetyTests(unittest.TestCase):
         link = self.root / "link"
         link.symlink_to(self.src)
         for path in ("/", ".", self.src, self.src / "nested", self.root, link,
-                     self.root / "missing", "host:/backup"):
+                     self.root / "missing", "host:/"):
             with self.subTest(path=path), self.assertRaises((ValueError, OSError)):
                 replace(self.cfg, destination=str(path)).validated()
 

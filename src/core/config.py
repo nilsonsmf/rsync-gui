@@ -10,6 +10,11 @@ FLAGS = {"--checksum", "--update", "--ignore-existing", "--one-file-system"}
 REMOTE = re.compile(r"(?:[\w.][\w.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*:(/[^\s]*)")
 
 
+def safe_remote_path(path: str) -> bool:
+    return bool(re.fullmatch(r"/[a-zA-Z0-9_./-]+", path)
+                and Path(path).parts[1:] and ".." not in Path(path).parts)
+
+
 def extra_args(text: str) -> list[str]:
     args = shlex.split(text)
     for arg in args:
@@ -41,14 +46,17 @@ class RsyncConfig:
         src = Path(self.source).resolve(strict=True)
         if not src.is_dir() or not os.access(src, os.R_OK | os.X_OK):
             raise ValueError("Source must be a readable directory.")
+        if self.delete and not any(src.iterdir()):
+            raise ValueError("Cannot mirror an empty source. Check the mount.")
         remote = REMOTE.fullmatch(self.destination)
         if remote:
             path = remote[1]
-            if self.delete:
-                raise ValueError("Delete is only supported for local destinations.")
-            if (not re.fullmatch(r"/[a-zA-Z0-9_./-]+", path)
-                    or not Path(path).parts[1:] or ".." in Path(path).parts):
+            if not safe_remote_path(path):
                 raise ValueError("Choose a non-root remote directory without special characters.")
+            if self.delete:
+                host = self.destination.split(":", 1)[0]
+                path = "/" + "/".join(Path(path).parts[1:])
+                return replace(self, source=str(src), destination=host + ":" + path)
             return replace(self, source=str(src))
         target = Path(self.destination)
         if not target.is_absolute():
@@ -59,8 +67,6 @@ class RsyncConfig:
         parent = dst if dst.exists() else dst.parent
         if not parent.is_dir() or not os.access(parent, os.W_OK | os.X_OK):
             raise ValueError("Destination or its parent must be a writable directory.")
-        if self.delete and not any(src.iterdir()):
-            raise ValueError("Cannot mirror an empty source. Check the mount.")
         return replace(self, source=str(src), destination=str(dst))
 
     def build_args(self, approved: int | None = None, *, listing: bool = False) -> list[str]:

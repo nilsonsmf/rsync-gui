@@ -39,7 +39,7 @@ class SyncEngine:
             if self._config.delete and not self._config.dry_run:
                 self.state = JobState.PREVIEWING
                 self.phase_changed(self.state)
-            plan = prepare(self._config, self._execute, self._approved)
+            plan = prepare(self._config, self._execute, self._approved, self._runner.run)
             self._runner.check_cancelled()
             if isinstance(plan, Preview):
                 self.state = JobState.AWAITING_CONFIRMATION
