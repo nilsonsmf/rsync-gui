@@ -38,7 +38,7 @@ class HistoryPanel(QWidget):
             self._origin.addItem(label, value)
         toolbar.addWidget(self._origin)
         self._issues = QCheckBox("Issues only")
-        self._issues.setToolTip("Failed, partial and cancelled jobs")
+        self._issues.setToolTip("Blocked, failed, partial and cancelled jobs")
         toolbar.addWidget(self._issues)
         self._origin.currentIndexChanged.connect(self.refresh)
         self._issues.toggled.connect(self.refresh)
@@ -97,7 +97,7 @@ class HistoryPanel(QWidget):
         origin = self._origin.currentData()
         issues = self._issues.isChecked()
         jobs = [j for j in self._unsaved if (not origin or j.origin == origin)
-                and (not issues or j.status in ("Failed", "Partial", "Cancelled"))]
+                and (not issues or j.status in ("Failed", "Partial", "Cancelled", "Blocked"))]
         jobs.extend(self._storage.get_job_history(origin=origin, issues=issues))
         snapshot = (jobs[:HISTORY_LIMIT], self._storage.warning)
         if snapshot == self._snapshot:
@@ -163,7 +163,9 @@ class HistoryPanel(QWidget):
         if job.exit_code not in (None, 0):
             label += f" ({job.exit_code})"
         status = QTableWidgetItem(label)
-        colors = {"Completed": "#76e6c7", "Failed": "#ffa995", "Simulated": "#99c6ff",
+        if job.status == "Blocked":
+            status.setToolTip(job.options.partition("blocked=")[2])
+        colors = {"Blocked": "#ffcf87", "Completed": "#76e6c7", "Failed": "#ffa995", "Simulated": "#99c6ff",
                   "Partial": "#ffcf87"}
         status.setForeground(QColor(colors.get(job.status, "#becbdd")))
         self._table.setItem(row, 5, status)

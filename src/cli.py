@@ -32,7 +32,12 @@ def add_commands(parser):
     for action in ("set", "pause", "resume", "remove"):
         cmd = actions.add_parser(action)
         cmd.add_argument("name")
+        if action in ("set", "resume"):
+            cmd.add_argument("--allow-mirror", action="store_true",
+                             help="Authorize unattended overwrites and deletions for this mirror")
         if action == "set":
+            cmd.add_argument("--max-delete", type=int, default=50)
+            cmd.add_argument("--max-percent", type=int, default=10)
             cmd.add_argument("--at", required=True, metavar="HH:MM")
             cmd.add_argument("--days", default="daily", help="daily, weekdays or Mon through Sun")
     for name, help_text in (
@@ -51,20 +56,21 @@ def add_commands(parser):
             cmd.add_argument("source")
             cmd.add_argument("destination")
             cmd.add_argument("--replace", action="store_true", help="Allow replacing an existing profile")
-            cmd.add_argument("--mirror", action="store_true", help="Actual mirroring requires GUI confirmation")
+            cmd.add_argument("--mirror", action="store_true", help="Manual mirrors require GUI confirmation")
             cmd.add_argument("--compress", action="store_true")
             cmd.add_argument("--partial", action="store_true")
             cmd.add_argument("--bwlimit", default="", metavar="KIB_PER_SECOND")
             cmd.add_argument("--extra", default="", help="Allowed rsync arguments, e.g. --extra=--checksum")
         if name == "run":
             import argparse
+            cmd.add_argument("--mirror-policy", help=argparse.SUPPRESS)
             cmd.add_argument("--expected-profile", help=argparse.SUPPRESS)
             cmd.add_argument("--scheduled", action="store_true",
                              help="Label this invocation as started by an external scheduler")
             cmd.add_argument("--dry-run", action="store_true")
         if name == "logs":
             cmd.add_argument("--origin", choices=("gui", "cli", "scheduled", "legacy"))
-            cmd.add_argument("--issues", action="store_true", help="Failures, partial transfers and cancellations")
+            cmd.add_argument("--issues", action="store_true", help="Blocks, failures, partial transfers and cancellations")
             cmd.add_argument("--limit", type=int, default=100)
             cmd.add_argument("--offset", type=int, default=0)
         if name in ("list", "show", "run", "status", "logs"):
@@ -88,18 +94,24 @@ def run_profile(store, history, args):
 
     with store.acquire(args.name):
         config = replace(store.get(args.name), dry_run=args.dry_run)
-        if args.expected_profile:
-            from .core.schedules import fingerprint
-            if fingerprint(config) != args.expected_profile:
-                raise ValueError("Profile changed. Review and save the schedule again.")
-        if config.delete and not config.dry_run:
+        from .core.schedules import Schedules, fingerprint
+        authorize = None
+        if args.mirror_policy and args.scheduled and not args.dry_run and args.expected_profile:
+            def authorize():
+                if not config.delete or fingerprint(config) != args.expected_profile or store.get(args.name) != config:
+                    raise ValueError("Profile changed. Review and save the schedule again.")
+                return Schedules(store, history).authorized(
+                    args.name, args.expected_profile, args.mirror_policy)
+        elif args.expected_profile and fingerprint(config) != args.expected_profile:
+            raise ValueError("Profile changed. Review and save the schedule again.")
+        elif config.delete and not config.dry_run:
             raise ValueError("Mirror requires confirmation in the GUI. Use --dry-run to preview.")
         engine = SyncEngine(config, output=Console(args.json))
         started = time.monotonic()
         previous = {sig: signal.signal(sig, lambda *_: engine.stop())
                     for sig in (signal.SIGINT, signal.SIGTERM)}
         try:
-            engine.run()
+            engine.run(authorize)
         finally:
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
@@ -137,7 +149,8 @@ def dispatch(args):
                 emit(timers.rows(), args.json)
             else:
                 timers.change(args.action, args.name, getattr(args, "days", "daily"),
-                              getattr(args, "at", ""))
+                              getattr(args, "at", ""), allow_mirror=getattr(args, "allow_mirror", False),
+                              maximum=getattr(args, "max_delete", 50), percent=getattr(args, "max_percent", 10))
                 print(f"Schedule updated for {args.name}")
         elif args.command == "save":
             cfg = RsyncConfig(source=args.source, destination=args.destination,

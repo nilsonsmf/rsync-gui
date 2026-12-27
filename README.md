@@ -39,13 +39,13 @@ Only one job per profile can run at a time across both interfaces. A dry run app
 
 `status` shows running state and latest recorded outcome. `logs` shows job summaries for the latest 100 matching jobs by default, including previews. Omit the name for all profiles. Use `--json` with list, show, run, status or logs. A completed run returns the rsync exit code. Cancellation returns 130.
 
-## Schedules (0.9.0)
+## Schedules
 
 ![Schedules tab with sample profiles and timer states](docs/schedules.png)
 
-Install the app and open **Schedules**. Select a saved copy profile, choose a day and local time, and click **Save schedule**. Review the paths before enabling unattended copies. Existing files can be overwritten. Check mounted volumes and test SSH authentication without prompts first. Mirrors require manual confirmation and cannot be scheduled.
+Install the app and open **Schedules**. Select a saved profile, choose a day and local time, and click **Save schedule**. Review the paths before enabling unattended copies. Existing files can be overwritten. Check mounted volumes and test SSH authentication without prompts first.
 
-The panel refreshes every 10 seconds while visible. It shows the next timer event and the last scheduled copy, excluding previews. **Running** means the profile is currently locked by a job from any origin. Use **History → Scheduled** for details.
+The panel refreshes every 10 seconds while visible. It shows the next timer event and the last scheduled sync, excluding previews. **Running** means the profile is currently locked by a job from any origin. Use **History → Scheduled** for details.
 
 The following example demonstrates the lifecycle of one timer. The last command deletes the schedule and keeps the profile and files.
 
@@ -60,6 +60,16 @@ rsync-gui schedule remove documents
 `set` creates or replaces one timer per profile and enables it. Choose `daily` (default), `weekdays` or a single day from `Mon` to `Sun`. Pausing or removing a timer leaves running jobs alone. If profile settings change, review and save the schedule again before it can run.
 
 Timers use `systemctl --user` and the installed launcher. The GUI can be closed. Your systemd user manager must be running at the scheduled time. Missed runs while logged out are not replayed at login. The app does not enable lingering. Units live under `$XDG_CONFIG_HOME/systemd/user` (normally `~/.config/systemd/user`). To investigate a service failure, use `journalctl --user -u rsync-gui-documents.service`.
+
+### Scheduled mirrors (0.9.2)
+
+Select a local or SSH mirror in **Schedules**, set the time and both limits, then choose **Save schedule**. Verify the mounted volumes and paths before choosing **Allow scheduled deletions**. This authorizes unattended overwrites and deletions. No existing profile is enrolled automatically.
+
+Each run checks both directory identities, previews changes twice and requires matching deletion lists. By default the cap is the smaller of 50 entries and 10% of regular files at the destination, rounded down. With 37 files, up to 3 entries can be deleted. Directories and links also consume the cap. Set either limit to zero to block any preview with deletions. Limits do not prevent overwrites. Avoid concurrent changes and keep independent backups.
+
+The destination needs GNU find for counting. SSH mirrors also require the physical path and working SSH access in the systemd user session. If the source is empty, a directory changes or a preview exceeds the cap, the transfer is blocked. Hover over **Blocked** in **History** for the reason or inspect `logs --issues --json`. Verify mounts before reauthorizing after a device change.
+
+For CLI setup use `rsync-gui schedule set documents --days Fri --at 02:00 --allow-mirror --max-delete 50 --max-percent 10`. Resuming a mirror also requires `--allow-mirror`. The `run --scheduled` label alone never authorizes deletions.
 
 ## Installation and upgrades
 
@@ -111,7 +121,7 @@ Supported extra options include `--checksum`, `--update`, `--ignore-existing`, `
 
 ### SSH mirrors (0.9.1)
 
-Enter a destination such as `user@192.0.2.4:/home/user/backups/docs/`. Choose **Mirror** and test **Dry run** first. **Review mirror** shows the remote address, deletion count and file names. Expand the details to inspect the complete list. Only **Confirm SSH mirror** authorizes the transfer. The CLI can preview remote mirrors but cannot apply them. Schedules remain copy-only.
+Enter a destination such as `user@192.0.2.4:/home/user/backups/docs/`. Choose **Mirror** and test **Dry run** first. **Review mirror** shows the remote address, deletion count and file names. Expand the details to inspect the complete list. For manual mirrors, **Confirm SSH mirror** authorizes the transfer. The CLI can preview remote mirrors but cannot apply them. Use Schedules for separately authorized automatic mirrors.
 
 - Use a trusted Linux server with a POSIX shell, GNU `stat` and rsync. Configure noninteractive SSH access and verify the server host key before using the app. Unknown or changed keys block the operation.
 - Use a writable, existing physical directory without symlinks in its path. The app checks the device and inode over SSH and starts the receiver inside that verified directory. Restricted accounts that cannot run these checks are unsupported.

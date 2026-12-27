@@ -2,7 +2,7 @@ from PyQt6.QtCore import QObject, QRunnable, QThreadPool, QTime, QTimer, Qt, pyq
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-    QPushButton, QTableWidget, QTableWidgetItem, QTimeEdit, QVBoxLayout, QWidget,
+    QPushButton, QTableWidget, QTableWidgetItem, QTimeEdit, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ..core.schedules import DAYS, Schedules, fingerprint
@@ -42,7 +42,7 @@ class SchedulePanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         header = QHBoxLayout()
-        heading = QLabel("Scheduled copies")
+        heading = QLabel("Scheduled syncs")
         heading.setObjectName("brand")
         header.addWidget(heading)
         header.addStretch()
@@ -56,7 +56,7 @@ class SchedulePanel(QWidget):
         layout.addWidget(self.info)
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(
-            ["Profile", "Timer", "Local time", "Next run", "Last scheduled copy", "Result"])
+            ["Profile", "Timer", "Local time", "Next run", "Last scheduled sync", "Result"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -69,6 +69,25 @@ class SchedulePanel(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self._selection)
         layout.addWidget(self.table)
+        self.limits = QWidget()
+        controls = QHBoxLayout(self.limits)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.addWidget(QLabel("Mirror · block if deletions exceed"))
+        self.maximum = QSpinBox()
+        self.maximum.setRange(0, 1000)
+        self.maximum.setValue(50)
+        self.maximum.setAccessibleName("Maximum deletions")
+        controls.addWidget(self.maximum)
+        controls.addWidget(QLabel("items or"))
+        self.percent = QSpinBox()
+        self.percent.setRange(0, 100)
+        self.percent.setValue(10)
+        self.percent.setSuffix("%")
+        self.percent.setAccessibleName("Maximum deletion percentage")
+        controls.addWidget(self.percent)
+        controls.addWidget(QLabel("of destination files, whichever is lower."))
+        controls.addStretch()
+        layout.addWidget(self.limits)
         form = QHBoxLayout()
         self.days = QComboBox()
         for day in DAYS:
@@ -128,13 +147,22 @@ class SchedulePanel(QWidget):
 
     def _buttons(self):
         state = self._selected().get("state")
-        editable = bool(state and state not in ("Mirror", "Profile missing") and not self._busy)
+        self.limits.setVisible(bool(self._selected().get("mirror")))
+        editable = bool(state and state != "Profile missing" and not self._busy)
+        reason = ("Updating schedules…" if self._busy else "Select a profile first." if not state
+                  else "Restore the missing profile first." if state == "Profile missing" else "")
+        self.save.setToolTip(reason)
+        self.pause.setToolTip(reason or ("" if state in ("Active", "Paused") else "Save a valid schedule first."))
+        self.remove.setToolTip("Save a schedule first." if state == "Not scheduled" else
+                               "Select a schedule first." if not state else "")
         self.save.setEnabled(editable)
         self.pause.setText("Resume" if state == "Paused" else "Pause")
         self.pause.setEnabled(not self._busy and state in ("Paused", "Active"))
-        self.remove.setEnabled(bool(not self._busy and state and state not in ("Not scheduled", "Mirror")))
+        self.remove.setEnabled(bool(not self._busy and state and state != "Not scheduled"))
 
     def _selection(self):
+        self.maximum.setValue(self._selected().get("maximum", 50))
+        self.percent.setValue(self._selected().get("percent", 10))
         calendar = self._selected().get("calendar", "")
         if calendar:
             prefix, _, at = calendar.rpartition(" ")
@@ -151,9 +179,10 @@ class SchedulePanel(QWidget):
             self.info.setText(error)
             self._buttons()
             return
-        self.info.setText("Select a copy profile to schedule it. Times use the system clock."
-                          if rows else "Save a copy profile on the Sync tab to get started.")
-        selected = self._selected().get("profile")
+        self.info.setText("Select a profile. Mirror schedules can delete files. Times use the system clock."
+                          if rows else "Save a profile on the Sync tab to get started.")
+        previous = self._selected()
+        selected = previous.get("profile")
         old = self._selected().get("calendar")
         self.table.blockSignals(True)
         self._rows = rows
@@ -162,8 +191,10 @@ class SchedulePanel(QWidget):
         for i, row in enumerate(rows):
             values = [row[k] for k in ("profile", "state", "calendar", "next_run",
                                        "last_finished", "last_status")]
+            if row.get("mirror"):
+                values[1] = "Mirror · " + values[1]
             values[4] = values[4].replace("T", " ")
-            if row.get("service_failed") and values[5] not in ("Failed", "Partial", "Cancelled"):
+            if row.get("service_failed") and values[5] not in ("Failed", "Partial", "Cancelled", "Blocked"):
                 values[5] = "Service failed"
                 values[4] = ""
             if row["running"]:
@@ -172,15 +203,18 @@ class SchedulePanel(QWidget):
                 item = QTableWidgetItem(value or "—")
                 item.setToolTip(item.text())
                 if j in (1, 5):
+                    value = row["state"] if j == 1 else value
                     if value in ("Completed", "Active", "Running"):
                         item.setForeground(QColor("#76e6c7"))
-                    elif value in ("Failed", "Partial", "Service failed", "Check timer", "Profile changed", "Profile missing"):
+                    elif value in ("Blocked", "Failed", "Partial", "Service failed", "Check timer", "Profile changed", "Profile missing"):
                         item.setForeground(QColor("#ffa995"))
                 self.table.setItem(i, j, item)
             if row["profile"] == selected:
                 self.table.selectRow(i)
         self.table.blockSignals(False)
-        if old != self._selected().get("calendar"):
+        current = self._selected()
+        if (old != current.get("calendar") or
+                any(previous.get(k) != current.get(k) for k in ("maximum", "percent", "mirror"))):
             self._selection()
         self._buttons()
 
@@ -192,16 +226,30 @@ class SchedulePanel(QWidget):
         day = self.days.currentData()
         at = self.time.time().toString("HH:mm")
         expected = None
+        mirror = False
+        maximum, percent = self.maximum.value(), self.percent.value()
         if action in ("set", "resume"):
             try:
                 cfg = self.backend.profiles.get(name)
             except (OSError, ValueError) as exc:
                 self.info.setText(str(exc))
                 return
+            if cfg.delete != row.get("mirror", False):
+                self.info.setText("Profile changed. Refresh and review the schedule.")
+                return
+            mirror = cfg.delete
             expected = fingerprint(cfg)
             when = f"{day} {at}" if action == "set" else row["calendar"]
             message = (f"Enable automatic copies for {name} ({when})?\n\n"
                        f"{cfg.source}\n→ {cfg.destination}\n\nExisting files may be overwritten.")
+            if mirror:
+                if action == "resume":
+                    maximum, percent = row["maximum"], row["percent"]
+                message = (f"Allow unattended mirror deletions for {name} ({when})?\n\n"
+                           f"{cfg.source}\n→ {cfg.destination}\n\n"
+                           f"Each run may overwrite files and delete up to {maximum} items or "
+                           f"{percent}% of destination files, whichever is lower. "
+                           "Check both mounts. Changes cannot be undone.")
         else:
             message = f"{action.capitalize()} the schedule for {name}? A running copy will continue."
         box = QMessageBox(self)
@@ -210,10 +258,13 @@ class SchedulePanel(QWidget):
         box.setText(message)
         buttons = QMessageBox.StandardButton
         box.setStandardButtons(buttons.Yes | buttons.Cancel)
+        if mirror:
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.button(buttons.Yes).setText("Allow scheduled deletions")
         box.setDefaultButton(buttons.Cancel)
         self._timer.stop()
         accepted = box.exec() == buttons.Yes
         if self.isVisible():
             self._timer.start()
         if accepted:
-            self._start((action, name, day, at, expected))
+            self._start((action, name, day, at, expected, mirror, maximum, percent))

@@ -31,10 +31,10 @@ QLabel#mark { background: #67e3c3; border-radius: 10px; }
 QFrame#panel { background: #181f2b; border: 1px solid #2b3646; border-radius: 12px; }
 QFrame#separator { background: #293545; }
 QLabel#field { font-weight: bold; color: #dde7f4; }
-QLineEdit, QComboBox, QTimeEdit, QPlainTextEdit, QTableWidget {
+QLineEdit, QComboBox, QSpinBox, QTimeEdit, QPlainTextEdit, QTableWidget {
     background: #101620; color: #e4ecf6; border: 1px solid #344153; border-radius: 7px;
 }
-QLineEdit, QComboBox, QTimeEdit { padding: 8px 11px; min-height: 22px; }
+QLineEdit, QComboBox, QSpinBox, QTimeEdit { padding: 8px 11px; min-height: 22px; }
 QComboBox QLineEdit { padding: 0; min-height: 0; border: none; }
 QComboBox QAbstractItemView { background: #202a37; padding: 4px; }
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QTableWidget:focus { border-color: #62d9c1; }

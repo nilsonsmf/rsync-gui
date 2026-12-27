@@ -242,7 +242,7 @@ class Storage(AtomicFile):
                 clauses.append(key + " = ?")
                 params.append(value)
         if issues:
-            clauses.append("status IN ('Failed','Partial','Cancelled')")
+            clauses.append("status IN ('Failed','Partial','Cancelled','Blocked')")
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         try:
             with self._connection() as db:

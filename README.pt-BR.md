@@ -109,7 +109,7 @@ Opções extras aceitas incluem `--checksum`, `--update`, `--ignore-existing`,
 
 ### Espelhamento por SSH (0.9.1)
 
-Informe um destino como `usuario@192.0.2.4:/home/usuario/backups/docs/`. Escolha **Mirror** e teste primeiro com **Dry run**. **Review mirror** mostra o endereço remoto, a quantidade de exclusões e os nomes dos arquivos. Expanda os detalhes para conferir a lista completa. Somente **Confirm SSH mirror** autoriza a transferência. A CLI permite simular espelhamentos. Os agendamentos continuam restritos a cópias.
+Informe um destino como `usuario@192.0.2.4:/home/usuario/backups/docs/`. Escolha **Mirror** e teste primeiro com **Dry run**. **Review mirror** mostra o endereço remoto, a quantidade de exclusões e os nomes dos arquivos. Expanda os detalhes para conferir a lista completa. No modo manual, **Confirm SSH mirror** autoriza a transferência. A CLI permite simular espelhamentos. A autorização para agendamento é separada.
 
 - Use um servidor Linux confiável com shell POSIX, GNU `stat` e rsync. Configure o acesso SSH sem interação e verifique a chave do servidor antes de usar o aplicativo. Chaves desconhecidas ou alteradas bloqueiam a operação.
 - A pasta precisa existir, permitir gravação e ter um caminho sem links simbólicos. O aplicativo verifica dispositivo e inode via SSH e inicia o rsync dentro da pasta conferida. Contas restritas que não permitem essas verificações são incompatíveis.
@@ -143,13 +143,13 @@ A janela e a CLI permitem uma execução por vez de cada perfil. A simulação v
 
 `status` indica se o perfil está em execução e mostra o último resultado registrado. `logs` traz os resumos das últimas 100 execuções que atendem aos filtros por padrão, incluindo simulações. Omita o nome para consultar todos os perfis. Use `--json` com list, show, run, status ou logs. Ao concluir, a CLI retorna o código do rsync. Cancelamentos retornam 130.
 
-## Agendamentos (0.9.0)
+## Agendamentos
 
 ![Aba Schedules com exemplos de perfis e agendamentos](docs/schedules.png)
 
-Abra **Schedules** pelo aplicativo instalado. Selecione um perfil de cópia, escolha o dia e a hora local e clique em **Save schedule**. Revise os caminhos antes de confirmar. A cópia pode sobrescrever arquivos. Confira a montagem dos volumes e teste a autenticação SSH sem interação. Espelhamentos exigem confirmação manual e não podem ser agendados.
+Abra **Schedules** pelo aplicativo instalado. Selecione um perfil salvo, escolha o dia e a hora local e clique em **Save schedule**. Revise os caminhos antes de confirmar. A cópia pode sobrescrever arquivos. Confira a montagem dos volumes e teste a autenticação SSH sem interação.
 
-A aba atualiza a cada 10 segundos enquanto estiver visível. Mostra a próxima execução prevista e a última cópia agendada, sem simulações. **Running** indica que o perfil está em uso por uma execução de qualquer origem. Para ver detalhes, acesse **History → Scheduled**.
+A aba atualiza a cada 10 segundos enquanto estiver visível. Mostra a próxima execução prevista e a última sincronização agendada, sem simulações. **Running** indica que o perfil está em uso por uma execução de qualquer origem. Para ver detalhes, acesse **History → Scheduled**.
 
 O exemplo percorre as operações disponíveis. O último comando apaga o agendamento e mantém o perfil e os arquivos.
 
@@ -164,6 +164,16 @@ rsync-gui schedule remove documents
 `set` cria ou substitui um agendamento por perfil e já o ativa. Escolha `daily` (diariamente, padrão), `weekdays` (segunda a sexta) ou um dia de `Mon` a `Sun`. Pausar ou remover mantém as cópias em andamento. Se alterar as configurações do perfil, revise e salve o agendamento novamente para liberar a execução.
 
 Os timers usam `systemctl --user` e o executável instalado. A janela pode ficar fechada. O gerenciador de usuário do systemd precisa estar ativo no horário previsto. Execuções perdidas com o gerenciador desligado não são recuperadas ao entrar na sessão. O aplicativo não ativa o modo de permanência (linger). Os arquivos ficam em `$XDG_CONFIG_HOME/systemd/user` (normalmente `~/.config/systemd/user`). Para investigar uma falha, use `journalctl --user -u rsync-gui-documents.service`.
+
+### Espelhamentos agendados (0.9.2)
+
+Selecione um perfil Mirror local ou SSH em **Schedules**, ajuste o horário e os dois limites e clique em **Save schedule**. Confira as montagens e os caminhos antes de escolher **Allow scheduled deletions**. Essa autorização permite sobrescrever e excluir arquivos sem intervenção. Nenhum perfil existente é agendado automaticamente.
+
+Cada execução verifica a identidade das duas pastas e exige que duas simulações produzam a mesma lista de exclusões. O limite padrão é o menor entre 50 itens e 10% dos arquivos regulares do destino, arredondando para baixo. Com 37 arquivos, até 3 itens podem ser excluídos. Pastas e links também consomem o limite. Zerar qualquer limite bloqueia prévias com exclusões. Os limites não impedem sobrescritas. Evite alterações simultâneas e mantenha backups independentes.
+
+O destino precisa do GNU find para a contagem. Via SSH, use o caminho físico e configure o acesso na sessão de usuário do systemd. A transferência é bloqueada se a origem estiver vazia, a identidade de uma pasta mudar ou a prévia exceder o limite. Passe o mouse sobre **Blocked** em **History** para consultar o motivo ou use `logs --issues --json`. Se o dispositivo mudar, confira as montagens antes de autorizar novamente.
+
+Pelo terminal, use `rsync-gui schedule set documents --days Fri --at 02:00 --allow-mirror --max-delete 50 --max-percent 10`. Para retomar, inclua `--allow-mirror`. A opção `run --scheduled` sozinha não autoriza exclusões.
 
 ## Instalação e atualização
 

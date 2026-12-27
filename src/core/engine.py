@@ -33,13 +33,20 @@ class SyncEngine:
         self.error = ""
         self.exit_code = None
 
-    def run(self) -> None:
+    def run(self, authorize=None) -> None:
         try:
             self._runner.check_cancelled()
-            if self._config.delete and not self._config.dry_run:
+            if authorize or (self._config.delete and not self._config.dry_run):
                 self.state = JobState.PREVIEWING
                 self.phase_changed(self.state)
-            plan = prepare(self._config, self._execute, self._approved, self._runner.run)
+            if authorize:
+                from .mirror_policy import scheduled_plan
+                policy = authorize()
+                plan = scheduled_plan(self._config, self._execute, self._runner.run, policy)
+                if authorize() != policy:
+                    raise ValueError("Mirror authorization changed during preview.")
+            else:
+                plan = prepare(self._config, self._execute, self._approved, self._runner.run)
             self._runner.check_cancelled()
             if isinstance(plan, Preview):
                 self.state = JobState.AWAITING_CONFIRMATION
@@ -65,7 +72,8 @@ class SyncEngine:
         except Cancelled:
             self.state = JobState.CANCELLED
         except Exception as exc:
-            self.state = JobState.FAILED
+            blocked = authorize and self.state is JobState.PREVIEWING
+            self.state = JobState.BLOCKED if blocked else JobState.FAILED
             if isinstance(exc, PreviewFailed):
                 self.exit_code = exc.code
             self.error = f"{type(exc).__name__}: {exc}"
@@ -91,6 +99,8 @@ class SyncEngine:
         cfg = self._config
         flags = [name for name in ("dry_run", "delete", "compress", "partial")
                  if getattr(cfg, name)]
+        if self.state is JobState.BLOCKED:
+            flags.append("blocked=" + self.error.partition(": ")[2][:512])
         destination = cfg.destination
         if not destination.startswith("/") and not REMOTE.fullmatch(destination):
             destination = "(invalid destination)"
