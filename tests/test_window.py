@@ -388,11 +388,18 @@ class WindowTests(unittest.TestCase):
         w._nav.button(4).click()
         self.wait_until(lambda: not panel.busy)
         self.assertEqual(panel.versions.count(), 1, panel.info.text())
+        self.assertIn("1 file  ·  8 B", panel.versions.item(0).text())
         panel.versions.setCurrentRow(0)
         self.wait_until(lambda: not panel.busy)
         self.assertEqual(panel.files.item(0).text(), "file")
         restore(protected, panel.keys[0], "file", dst.parent / "recovered")
         self.assertEqual((dst.parent / "recovered").read_text(), "previous")
+
+    def test_version_labels(self):
+        panel = self.window._versions
+        panel.dates([["1700000000-a", 2, 1536], ["1700000000-b", None, None]])
+        self.assertIn("2 files  ·  1.5 KiB", panel.versions.item(0).text())
+        self.assertIn("Totals unavailable", panel.versions.item(1).text())
 
     def test_english_interface(self):
         window = self.window

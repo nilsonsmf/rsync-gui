@@ -9,6 +9,7 @@ from ..core.protection import available, operation, restore, verify
 from ..core.process import ProcessRunner
 from ..core.vault import DAYS
 from .background import background
+from .progress_panel import format_bytes
 
 
 class Versions(QWidget):
@@ -54,7 +55,7 @@ class Versions(QWidget):
         body.addWidget(self.filter)
         row = QHBoxLayout()
         self.versions = QListWidget()
-        self.versions.setAccessibleName("Backup dates")
+        self.versions.setAccessibleName("Version date, file count and total size")
         self.versions.currentRowChanged.connect(self.browse)
         self.files = QListWidget()
         self.files.setAccessibleName("Files in the selected version")
@@ -190,14 +191,18 @@ class Versions(QWidget):
         self.versions.clear()
         self.files.clear()
         cfg = self.cfg
-        self.start(lambda: operation(cfg, "list"), self.dates)
+        self.start(lambda: operation(cfg, "summary"), self.dates)
 
-    def dates(self, keys):
-        self.keys = keys
-        for key in keys:
+    def dates(self, rows):
+        self.keys = [row[0] for row in rows]
+        for key, count, size in rows:
             stamp = datetime.fromtimestamp(int(key.split("-")[0]))
-            self.versions.addItem(stamp.strftime("%Y-%m-%d   %H:%M:%S"))
-        self.info.setText("Select a version to browse files." if keys else "No archived files yet.")
+            details = "Totals unavailable"
+            if count is not None:
+                unit = "file" if count == 1 else "files"
+                details = f"{count:,} {unit}  ·  {format_bytes(size)}"
+            self.versions.addItem(f"{stamp:%Y-%m-%d  %H:%M:%S}  ·  {details}")
+        self.info.setText("Select a version to browse files." if rows else "No archived files yet.")
 
     def browse(self, index):
         self.files.clear()

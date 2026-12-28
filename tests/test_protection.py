@@ -72,6 +72,21 @@ class ProtectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Insufficient"):
                 prepare(self.cfg, listing, None)
 
+    def test_version_totals(self):
+        cfg = enroll(self.cfg, 7)
+        operation(cfg, "begin")
+        self.assertEqual(operation(cfg, "summary"), [])
+        data = Path(operation(cfg, "begin"))
+        (data / "empty").touch()
+        (data / "nested").mkdir()
+        (data / "nested" / "file").write_bytes(b"abc")
+        (data / "link").symlink_to(self.src)
+        (data / "alias").symlink_to(data / "nested" / "file")
+        other = Path(operation(cfg, "begin"))
+        (other / "file").write_bytes(b"12345")
+        self.assertCountEqual(operation(cfg, "summary"),
+                              [[data.parent.name, 2, 3], [other.parent.name, 1, 5]])
+
     def test_retention_and_safe_restore(self):
         cfg = enroll(self.cfg, 7)
         data = Path(operation(cfg, "begin"))

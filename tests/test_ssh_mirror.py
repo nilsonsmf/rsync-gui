@@ -191,6 +191,7 @@ DisableForwarding yes
         data = Path(operation(cfg, "begin"))
         (data / "old version").write_bytes(b"archive\x00data")
         key, = operation(cfg, "list")
+        self.assertEqual(operation(cfg, "summary"), [[key, 1, 12]])
         self.assertEqual(operation(cfg, "files", key=key), ["old version"])
         restore(cfg, key, "old version", self.root / "restored")
         self.assertEqual((self.root / "restored").read_bytes(), b"archive\x00data")
